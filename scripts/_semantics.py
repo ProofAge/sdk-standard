@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 from typing import Callable
 
 import _reference as ref
@@ -52,6 +53,39 @@ def check_hmac_vectors(data: dict) -> list[str]:
     return errors
 
 
+def check_webhook_vectors(data: dict) -> list[str]:
+    errors: list[str] = []
+    names = set()
+    for case in data["cases"]:
+        where = "webhook-vectors.json %r" % case["name"]
+        if case["name"] in names:
+            errors.append("%s: duplicate name" % where)
+        names.add(case["name"])
+        if case["kind"] != "webhook.verify":
+            if "method" in case["payload"]:
+                errors.append("%s: the payload has a method key" % where)
+            continue
+        expect = case["expect"]
+        if "method" in json.loads(case["body"]):
+            errors.append("%s: the body has a method key" % where)
+        failures = ref.webhook_failures(case, data["secret"], data["api_key"], data["tolerance"])
+        if expect["valid"]:
+            if failures:
+                errors.append("%s: expected valid but fails %s" % (where, sorted(failures)))
+                continue
+            if "via" not in expect or "event" not in expect or "code" in expect:
+                errors.append("%s: a valid case carries via and event, and no code" % where)
+            elif ref.webhook_via(case, data["secret"]) != expect["via"]:
+                errors.append("%s: via is not %s" % (where, expect["via"]))
+        else:
+            if "code" not in expect or "via" in expect or "event" in expect:
+                errors.append("%s: an invalid case carries a code, and no via or event" % where)
+            elif failures != {expect["code"]}:
+                errors.append("%s: expected exactly %s but fails %s" % (where, expect["code"], sorted(failures)))
+    return errors
+
+
 CHECKS: dict[str, Callable[[dict], list[str]]] = {
     "hmac-vectors.json": check_hmac_vectors,
+    "webhook-vectors.json": check_webhook_vectors,
 }

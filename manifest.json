@@ -9,6 +9,13 @@
         "hmac.timestamped",
         "hmac.webhook"
       ]
+    },
+    "fixtures/webhook-vectors.json": {
+      "sha256": "0cef1b2b290d92e07a74ec06b2b30ee5ddba1857b685bb869200e38dc8928e5a",
+      "kinds": [
+        "webhook.sign",
+        "webhook.verify"
+      ]
     }
   }
 }
