@@ -1,4 +1,14 @@
 {
   "standard": "1",
-  "files": {}
+  "files": {
+    "fixtures/hmac-vectors.json": {
+      "sha256": "2205fdd877c29abbc916943000beb842f628cd365f786adb9a73f066dcfca1af",
+      "kinds": [
+        "hmac.multipart",
+        "hmac.request",
+        "hmac.timestamped",
+        "hmac.webhook"
+      ]
+    }
+  }
 }

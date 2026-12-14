@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import _schema  # noqa: E402
+import _semantics  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 STANDARD_VERSION = "1"
@@ -93,6 +94,23 @@ def check_schemas(root: Path) -> list[str]:
     return errors
 
 
+def check_semantics(root: Path) -> list[str]:
+    errors = []
+    for rel in vendored_files(root):
+        if not rel.startswith("fixtures/"):
+            continue
+        name = Path(rel).name
+        check = _semantics.CHECKS.get(name)
+        if check is None:
+            errors.append("%s: no semantic check registered" % rel)
+            continue
+        try:
+            errors += ["%s: %s" % (rel, e) if not e.startswith(name) else e for e in check(_load(root / rel))]
+        except (KeyError, TypeError, ValueError) as e:
+            errors.append("%s: cannot be checked (%s: %s)" % (rel, type(e).__name__, e))
+    return errors
+
+
 def count_cases(root: Path) -> int:
     total = 0
     for rel in vendored_files(root):
@@ -106,7 +124,10 @@ def main(argv: list[str]) -> int:
     if "--write-manifest" in argv:
         (ROOT / "manifest.json").write_text(json.dumps(compute_manifest(ROOT), indent=2) + "\n", encoding="utf-8")
         return 0
-    errors = check_schemas(ROOT) + check_manifest(ROOT)
+    errors = check_schemas(ROOT)
+    if not errors:
+        errors += check_semantics(ROOT)
+    errors += check_manifest(ROOT)
     for e in errors:
         print(e)
     if errors:
