@@ -73,3 +73,30 @@ def webhook_via(case: dict, secret: str) -> str:
     if via is None:
         raise ValueError("the signature matches neither the raw body nor its canonical form")
     return via
+
+
+ERROR_KINDS = ("bad_request", "authentication", "payment_required", "permission", "not_found", "conflict",
+               "validation", "rate_limit", "server", "network", "webhook_verification", "base")
+_KIND_BY_STATUS = {400: "bad_request", 401: "authentication", 402: "payment_required", 403: "permission",
+                   404: "not_found", 409: "conflict", 422: "validation", 429: "rate_limit"}
+
+
+def error_kind_for_status(status: int) -> str:
+    """The error kind of a non-2xx status; 5xx is `server`, anything unlisted is `base`."""
+    if status in _KIND_BY_STATUS:
+        return _KIND_BY_STATUS[status]
+    return "server" if 500 <= status <= 599 else "base"
+
+
+def parse_error_body(text: str):
+    """(code, field errors) of an error body. Not JSON, or not an object, gives (None, {})."""
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return None, {}
+    if not isinstance(value, dict):
+        return None, {}
+    nested = value.get("error")
+    code = nested.get("code") if isinstance(nested, dict) else value.get("code")
+    errors = value.get("errors")
+    return (code if isinstance(code, str) else None), (errors if isinstance(errors, dict) else {})

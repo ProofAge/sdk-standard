@@ -1,6 +1,13 @@
 {
   "standard": "1",
   "files": {
+    "fixtures/errors.json": {
+      "sha256": "341812e5c574487da3fd4ac2439ef9eaafc54a1f77604822717e31a38a31a61d",
+      "kinds": [
+        "error.response",
+        "error.transport"
+      ]
+    },
     "fixtures/hmac-vectors.json": {
       "sha256": "2205fdd877c29abbc916943000beb842f628cd365f786adb9a73f066dcfca1af",
       "kinds": [

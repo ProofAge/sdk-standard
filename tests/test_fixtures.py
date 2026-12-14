@@ -201,3 +201,68 @@ class WebhookVectorsTest(unittest.TestCase):
         for case in self.sign:
             self.assertIsInstance(case["payload"], dict)
             self.assertIsInstance(case["timestamp"], int)
+
+
+class ErrorsTest(unittest.TestCase):
+    def setUp(self):
+        self.data = load("errors.json")
+        self.responses = [c for c in self.data["cases"] if c["kind"] == "error.response"]
+        self.transports = [c for c in self.data["cases"] if c["kind"] == "error.transport"]
+
+    def test_header(self):
+        self.assertEqual(self.data["operation"], "getVerification")
+        self.assertEqual(self.data["args"], {"verification": "0192a3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b"})
+        self.assertEqual((len(self.responses), len(self.transports)), (22, 2))
+
+    def test_error_kind_follows_the_status(self):
+        for case in self.responses:
+            self.assertEqual(case["expect"]["error_kind"], ref.error_kind_for_status(case["response"]["status"]), case["name"])
+            self.assertEqual(case["expect"]["status"], case["response"]["status"], case["name"])
+
+    def test_expected_code_and_field_errors_are_what_the_body_says(self):
+        for case in self.responses:
+            code, errors = ref.parse_error_body(case["response"]["body"])
+            self.assertEqual(case["expect"]["code"], code, case["name"])
+            if "field_errors" in case["expect"]:
+                self.assertEqual(case["expect"]["field_errors"], errors, case["name"])
+
+    def test_rate_limit_cases_state_retry_after_and_it_is_the_header(self):
+        for case in self.responses:
+            expect = case["expect"]
+            if expect["error_kind"] == "rate_limit":
+                self.assertIn("retry_after", expect)
+            if "retry_after" in expect:
+                header = case["response"]["headers"].get("Retry-After")
+                self.assertEqual(expect["retry_after"], int(header) if header else None, case["name"])
+
+    def test_all_four_body_shapes_and_a_non_json_body_are_covered(self):
+        shapes = set()
+        for case in self.responses:
+            body = case["response"]["body"]
+            try:
+                value = json.loads(body)
+            except ValueError:
+                shapes.add("not json")
+                continue
+            if isinstance(value.get("error"), dict):
+                shapes.add("nested")
+            elif "code" in value:
+                shapes.add("flat")
+            elif "errors" in value:
+                shapes.add("laravel")
+            else:
+                shapes.add("message")
+        self.assertEqual(shapes, {"nested", "flat", "laravel", "message", "not json"})
+
+    def test_every_error_kind_but_webhook_verification_is_covered(self):
+        kinds = {c["expect"]["error_kind"] for c in self.data["cases"]}
+        self.assertEqual(kinds, {"bad_request", "authentication", "payment_required", "permission", "not_found",
+                                 "conflict", "validation", "rate_limit", "server", "network", "base"})
+
+    def test_both_transport_failures_are_covered(self):
+        self.assertEqual({c["transport"] for c in self.transports}, {"not_sent", "sent"})
+
+    def test_the_resend_codes_are_not_used(self):
+        text = (REPO / "fixtures" / "errors.json").read_text()
+        self.assertNotIn("REPLAYED_REQUEST", text)
+        self.assertNotIn("TIMESTAMP_OUT_OF_RANGE", text)

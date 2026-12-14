@@ -85,7 +85,44 @@ def check_webhook_vectors(data: dict) -> list[str]:
     return errors
 
 
+def _retry_after(headers: dict):
+    for name, value in headers.items():
+        if name.lower() == "retry-after":
+            return int(value)
+    return None
+
+
+def check_errors(data: dict) -> list[str]:
+    errors: list[str] = []
+    seen = set()
+    for case in data["cases"]:
+        where = "errors.json %r" % case["name"]
+        if case["name"] in seen:
+            errors.append("%s: duplicate name" % where)
+        seen.add(case["name"])
+        if case["kind"] != "error.response":
+            continue
+        response, expect = case["response"], case["expect"]
+        if expect["error_kind"] != ref.error_kind_for_status(response["status"]):
+            errors.append("%s: error_kind %s does not follow status %d" % (where, expect["error_kind"], response["status"]))
+        if expect["status"] != response["status"]:
+            errors.append("%s: expect.status differs from the response status" % where)
+        code, field_errors = ref.parse_error_body(response["body"])
+        if expect["code"] != code:
+            errors.append("%s: expect.code is %r, the body says %r" % (where, expect["code"], code))
+        if "field_errors" in expect and expect["field_errors"] != field_errors:
+            errors.append("%s: expect.field_errors differs from the body" % where)
+        if expect["error_kind"] == "rate_limit" and "retry_after" not in expect:
+            errors.append("%s: a rate_limit case must state retry_after" % where)
+        if "retry_after" in expect and expect["retry_after"] != _retry_after(response["headers"]):
+            errors.append("%s: retry_after is not the Retry-After header" % where)
+        if any(c in json.dumps(case) for c in ("REPLAYED_REQUEST", "TIMESTAMP_OUT_OF_RANGE")):
+            errors.append("%s: uses a code several SDKs resend after" % where)
+    return errors
+
+
 CHECKS: dict[str, Callable[[dict], list[str]]] = {
     "hmac-vectors.json": check_hmac_vectors,
     "webhook-vectors.json": check_webhook_vectors,
+    "errors.json": check_errors,
 }
