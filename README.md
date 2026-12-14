@@ -2,6 +2,8 @@
 
 How the ProofAge server SDKs (Node, PHP, Python, Go, Ruby) behave, and the fixtures they all run. The text is [`STANDARD.md`](STANDARD.md). The fixtures in `fixtures/` are plain JSON, so each SDK runs them in its own test framework.
 
+The SDKs are clients for [ProofAge](https://proofage.net) identity and age verification. Their docs and the API reference are at [docs.proofage.net](https://docs.proofage.net/integration/sdks).
+
 This is standard v1. It is a draft until the tag `v1` exists.
 
 ## Layout
