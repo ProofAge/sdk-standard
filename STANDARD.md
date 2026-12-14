@@ -34,7 +34,7 @@ Each SDK has one base error type, with these kinds below it ([`shared/errors.md`
 - A status that is none of these (for example 418) raises the base error itself, with no narrower kind.
 - Every kind, the webhook verification error included, descends from the base.
 - A raw transport error (a failed `fetch`, an aborted request, a socket error) never reaches the caller. It is wrapped in the network kind, with the original kept as the cause.
-- That includes a failure while a download stream is being read (a connection reset mid-body, a timeout, a cancellation): it MUST surface as the network kind, with the cause kept. A local file-system error from a helper that writes the download to disk may stay the language's own I/O error, but the SDK's `AGENTS.md` documents it.
+- That includes a failure while a download stream is being read (a connection reset mid-body, or the SDK's own timeout or abort): it MUST surface as the network kind, with the cause kept. The language's native task cancellation (for example a cancelled async task) is not a failure of the stream: it propagates as the language's cancellation and is never wrapped. Where the language treats a context or deadline error as an ordinary error, it is wrapped like any other. A local file-system error from a helper that writes the download to disk may stay the language's own I/O error, but the SDK's `AGENTS.md` documents it.
 - A wrapper package must not break the SDK's catches: a `catch` on any SDK error class matches what the wrapper throws. Where the wrapper had its own names before, it aliases them to the SDK's classes. A wrapper registers such aliases eagerly, because `catch` does not autoload.
 
 The API sends an error in one of four shapes: `{"error": {"code", "message"}}`, a flat `{"code", "message", …}`, Laravel's `{"message", "errors"}`, and `{"message"}` alone. A body that is not JSON is possible too (a gateway page). The SDK reads the code from `error.code`, else from the top-level `code`, and the field errors from the top-level `errors`.
@@ -60,7 +60,7 @@ The reasons a verification can fail with, and that the fixtures check, are `MISS
   - An SDK may refuse an id instead of encoding it (for example one outside `[A-Za-z0-9_-]`). It then raises its argument error and sends nothing.
 - **Idempotency.** An `Idempotency-Key` is generated on the two create calls. A caller can pass their own.
 - **GET and HEAD** are retried after a transport failure, a 408, a 429 or a 5xx, with one exception: a **streamed media download** (`downloadVerificationMedia`).
-  - It is not retried after a status or a transport failure, because a partly consumed stream cannot be replayed. Only the uncounted clock-skew resend (after a 401 `TIMESTAMP_OUT_OF_RANGE`, see below) applies.
+  - It is not retried after a status or a transport failure, because a partly consumed stream cannot be replayed. Only the uncounted clock-skew resend (after a 401 `TIMESTAMP_OUT_OF_RANGE`, see below) applies. This is the default: an SDK may offer an opt-in setting that retries a transport failure that happened before any response header arrived (the stream was never consumed), and then names that setting in its `AGENTS.md` as an extension to the standard.
   - A 429 on a download raises the rate-limit kind at once, carrying its `Retry-After` (null for `REAUTH_RATE_LIMITED`).
 - **POST and DELETE** are retried only:
   - when the request never left (DNS failure, connection refused);
