@@ -1,0 +1,4 @@
+* text=auto eol=lf
+fixtures/** -text
+shared/** -text
+manifest.json -text

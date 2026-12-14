@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""The repository's own gate: schemas, semantics, manifest and hygiene. Python standard library only."""
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import _schema  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+STANDARD_VERSION = "1"
+HMAC_ARRAYS = ("json", "multipart", "timestamped", "webhook")
+
+
+def vendored_files(root: Path) -> list[str]:
+    """Sorted relative paths of fixtures/*.json and shared/*.md."""
+    paths = [p for p in (root / "fixtures").glob("*.json")] + [p for p in (root / "shared").glob("*.md")]
+    return sorted(p.relative_to(root).as_posix() for p in paths)
+
+
+def kinds_in(data: dict) -> list[str]:
+    """Sorted distinct `kind` values of a fixture's cases (`cases`, or the four HMAC arrays)."""
+    cases = list(data.get("cases", []))
+    for group in HMAC_ARRAYS:
+        cases += data.get(group, [])
+    return sorted({c["kind"] for c in cases if isinstance(c, dict) and "kind" in c})
+
+
+def compute_manifest(root: Path) -> dict:
+    files = {}
+    for rel in vendored_files(root):
+        raw = (root / rel).read_bytes()
+        entry = {"sha256": hashlib.sha256(raw).hexdigest()}
+        if rel.startswith("fixtures/"):
+            entry["kinds"] = kinds_in(json.loads(raw))
+        files[rel] = entry
+    return {"standard": STANDARD_VERSION, "files": dict(sorted(files.items()))}
+
+
+def check_manifest(root: Path) -> list[str]:
+    path = root / "manifest.json"
+    if not path.exists():
+        return ["manifest.json: missing"]
+    try:
+        recorded = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as e:
+        return ["manifest.json: not JSON (%s)" % e]
+    actual = compute_manifest(root)
+    errors = []
+    if recorded.get("standard") != actual["standard"]:
+        errors.append("manifest.json: standard is %r, expected %r" % (recorded.get("standard"), actual["standard"]))
+    listed = recorded.get("files", {})
+    for rel, entry in actual["files"].items():
+        if rel not in listed:
+            errors.append("%s: not listed in manifest.json" % rel)
+            continue
+        if listed[rel].get("sha256") != entry["sha256"]:
+            errors.append("%s: sha256 differs from manifest.json" % rel)
+        if listed[rel].get("kinds") != entry.get("kinds"):
+            errors.append("%s: kinds differ from manifest.json (file has %r)" % (rel, entry.get("kinds")))
+    for rel in listed:
+        if rel not in actual["files"]:
+            errors.append("%s: listed in manifest.json but the file does not exist" % rel)
+    return errors
+
+
+def _load(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def check_schemas(root: Path) -> list[str]:
+    errors = []
+    pairs = []
+    if (root / "manifest.json").exists():
+        pairs.append(("manifest.json", root / "schemas" / "manifest.schema.json"))
+    for rel in vendored_files(root):
+        if rel.startswith("fixtures/"):
+            pairs.append((rel, root / "schemas" / (Path(rel).stem + ".schema.json")))
+    for rel, schema_path in pairs:
+        if not schema_path.exists():
+            errors.append("%s: no schema at %s" % (rel, schema_path.relative_to(root).as_posix()))
+            continue
+        try:
+            problems = _schema.validate(_load(root / rel), _load(schema_path))
+        except (ValueError, _schema.SchemaError) as e:
+            errors.append("%s: %s" % (rel, e))
+            continue
+        errors += ["%s: %s" % (rel, p) for p in problems]
+    return errors
+
+
+def count_cases(root: Path) -> int:
+    total = 0
+    for rel in vendored_files(root):
+        if rel.startswith("fixtures/"):
+            data = _load(root / rel)
+            total += len(data.get("cases", [])) + sum(len(data.get(g, [])) for g in HMAC_ARRAYS)
+    return total
+
+
+def main(argv: list[str]) -> int:
+    if "--write-manifest" in argv:
+        (ROOT / "manifest.json").write_text(json.dumps(compute_manifest(ROOT), indent=2) + "\n", encoding="utf-8")
+        return 0
+    errors = check_schemas(ROOT) + check_manifest(ROOT)
+    for e in errors:
+        print(e)
+    if errors:
+        return 1
+    manifest = _load(ROOT / "manifest.json")
+    print("OK: %d files, %d cases, standard %s" % (len(manifest["files"]), count_cases(ROOT), manifest["standard"]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
