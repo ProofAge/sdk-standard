@@ -384,3 +384,101 @@ class RetryTest(unittest.TestCase):
                     known = [r for r in errors.values() if ref.parse_error_body(r["body"])[0] == code]
                     if known:
                         self.assertEqual(step["response"]["body"], known[0]["body"], case["name"])
+
+
+class PaginationTest(unittest.TestCase):
+    def setUp(self):
+        self.data = load("pagination.json")
+
+    def consumed(self, case):
+        ids = []
+        for page in case["pages"]:
+            for i in page["ids"]:
+                if case["take"] is not None and len(ids) >= case["take"]:
+                    return ids
+                ids.append(i)
+        return ids
+
+    def test_header(self):
+        self.assertEqual(self.data["operation"], "listVerifications")
+        self.assertEqual(len(self.data["cases"]), 7)
+        self.assertIn("id", self.data["item_template"])
+
+    def test_yielded_ids_are_the_pages_in_order_cut_at_take(self):
+        for case in self.data["cases"]:
+            self.assertEqual(case["expect"]["ids"], self.consumed(case), case["name"])
+
+    def test_queries_repeat_the_params_and_add_the_previous_cursor(self):
+        for case in self.data["cases"]:
+            queries = case["expect"]["queries"]
+            for i, query in enumerate(queries):
+                expected = dict(case["params"])
+                if i > 0:
+                    expected["cursor"] = case["pages"][i - 1]["next_cursor"]
+                self.assertEqual(query, expected, case["name"])
+
+    def test_no_request_follows_a_null_cursor_or_a_satisfied_take(self):
+        for case in self.data["cases"]:
+            requests, seen = 0, 0
+            for page in case["pages"]:
+                requests += 1
+                seen += len(page["ids"])
+                if page["next_cursor"] is None or (case["take"] is not None and seen >= case["take"]):
+                    break
+            self.assertEqual(len(case["expect"]["queries"]), requests, case["name"])
+
+    def test_the_item_template_has_the_keys_of_the_spec_example_shape(self):
+        for key in ("id", "status", "reason", "created_at"):
+            self.assertIn(key, self.data["item_template"])
+
+
+class PathEncodingTest(unittest.TestCase):
+    PLAIN = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+    UNRESERVED = PLAIN | set(".~")
+
+    def setUp(self):
+        self.data = load("path-encoding.json")
+
+    def test_header(self):
+        self.assertEqual(self.data["secret"], "vector-secret-2026")
+        self.assertEqual(len(self.data["cases"]), 14)
+        self.assertEqual({k: (v["method"], v["template"]) for k, v in self.data["operations"].items()}, {
+            "getVerification": ("GET", "/v1/verifications/{verification}"),
+            "submitVerification": ("POST", "/v1/verifications/{verification}/submit"),
+            "downloadVerificationMedia": ("GET", "/v1/verifications/{verification}/media/{media}"),
+            "deleteWebhookSubscription": ("DELETE", "/v1/webhook-subscriptions/{subscription}"),
+        })
+
+    def test_expected_path_is_the_template_with_reference_encoded_args(self):
+        for case in self.data["cases"]:
+            expect = case["expect"]
+            if "path" not in expect:
+                continue
+            path = self.data["operations"][case["operation"]]["template"]
+            for name, value in case["args"].items():
+                path = path.replace("{" + name + "}", ref.encode_segment(value))
+            self.assertEqual(expect["path"], path, case["name"])
+
+    def test_path_inputs_stay_inside_the_agreed_alphabet(self):
+        for case in self.data["cases"]:
+            for value in case["args"].values():
+                for ch in value:
+                    self.assertTrue(ch in self.UNRESERVED or ch in "/ ?#%" or ord(ch) > 127, (case["name"], ch))
+
+    def test_may_reject_is_true_exactly_when_the_id_leaves_the_plain_alphabet(self):
+        for case in self.data["cases"]:
+            expect = case["expect"]
+            if "path" not in expect:
+                continue
+            outside = any(ch not in self.PLAIN for v in case["args"].values() for ch in v)
+            self.assertEqual(expect["may_reject"], outside, case["name"])
+
+    def test_dot_segments_are_rejected_cases(self):
+        rejected = [c for c in self.data["cases"] if c["expect"].get("rejected")]
+        self.assertEqual(sorted(c["args"]["verification"] for c in rejected), [".", ".."])
+        for case in rejected:
+            self.assertTrue(ref.is_dot_segment(case["args"]["verification"]))
+            self.assertNotIn("path", case["expect"])
+
+    def test_the_reference_encoder_agrees_with_the_known_answers(self):
+        self.assertEqual(ref.encode_segment("a/b c?#%é"), "a%2Fb%20c%3F%23%25%C3%A9")

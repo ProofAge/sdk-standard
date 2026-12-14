@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import urllib.parse
 
 
 def hmac_hex(secret: str, message: bytes) -> str:
@@ -100,3 +101,12 @@ def parse_error_body(text: str):
     code = nested.get("code") if isinstance(nested, dict) else value.get("code")
     errors = value.get("errors")
     return (code if isinstance(code, str) else None), (errors if isinstance(errors, dict) else {})
+
+
+def encode_segment(value: str) -> str:
+    """Percent-encode one path segment: everything but A-Z a-z 0-9 - . _ ~ is encoded as UTF-8, upper-case hex."""
+    return urllib.parse.quote(value, safe="")
+
+
+def is_dot_segment(value: str) -> bool:
+    return value in (".", "..")

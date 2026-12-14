@@ -191,9 +191,73 @@ def check_retry(data: dict) -> list[str]:
     return errors
 
 
+def check_pagination(data: dict) -> list[str]:
+    errors: list[str] = []
+    for case in data["cases"]:
+        where = "pagination.json %r" % case["name"]
+        ids, requests, seen = [], 0, 0
+        take = case["take"]
+        for page in case["pages"]:
+            requests += 1
+            for i in page["ids"]:
+                if take is None or len(ids) < take:
+                    ids.append(i)
+            seen += len(page["ids"])
+            if page["next_cursor"] is None or (take is not None and seen >= take):
+                break
+        if case["expect"]["ids"] != ids:
+            errors.append("%s: expect.ids is not the pages cut at take" % where)
+        queries = case["expect"]["queries"]
+        if len(queries) != requests:
+            errors.append("%s: %d queries, %d requests needed" % (where, len(queries), requests))
+        for i, query in enumerate(queries):
+            wanted = dict(case["params"])
+            if i > 0:
+                wanted["cursor"] = case["pages"][i - 1]["next_cursor"]
+            if query != wanted:
+                errors.append("%s: query %d is not the params plus the previous cursor" % (where, i))
+        if case["pages"] and case["pages"][-1]["next_cursor"] is not None and take is None:
+            errors.append("%s: the last page must end with a null next_cursor" % where)
+    return errors
+
+
+PLAIN_ID = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+UNRESERVED = PLAIN_ID | set(".~")
+
+
+def check_path_encoding(data: dict) -> list[str]:
+    errors: list[str] = []
+    for case in data["cases"]:
+        where = "path-encoding.json %r" % case["name"]
+        operation = data["operations"].get(case["operation"])
+        if operation is None:
+            errors.append("%s: unknown operation" % where)
+            continue
+        for value in case["args"].values():
+            for ch in value:
+                if not (ch in UNRESERVED or ch in "/ ?#%" or ord(ch) > 127):
+                    errors.append("%s: %r is outside the agreed alphabet" % (where, ch))
+        expect = case["expect"]
+        if expect.get("rejected"):
+            if not any(ref.is_dot_segment(v) for v in case["args"].values()):
+                errors.append("%s: rejected is only for dot segments" % where)
+            continue
+        path = operation["template"]
+        for name, value in case["args"].items():
+            path = path.replace("{" + name + "}", ref.encode_segment(value))
+        if expect["path"] != path:
+            errors.append("%s: path is %r, the reference encoder gives %r" % (where, expect["path"], path))
+        outside = any(ch not in PLAIN_ID for v in case["args"].values() for ch in v)
+        if expect["may_reject"] != outside:
+            errors.append("%s: may_reject must be %s" % (where, str(outside).lower()))
+    return errors
+
+
 CHECKS: dict[str, Callable[[dict], list[str]]] = {
     "hmac-vectors.json": check_hmac_vectors,
     "webhook-vectors.json": check_webhook_vectors,
     "errors.json": check_errors,
     "retry.json": check_retry,
+    "pagination.json": check_pagination,
+    "path-encoding.json": check_path_encoding,
 }

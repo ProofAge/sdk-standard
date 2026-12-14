@@ -17,6 +17,18 @@
         "hmac.webhook"
       ]
     },
+    "fixtures/pagination.json": {
+      "sha256": "0a1c3416c8fb905897e030e1b1dcf86e535ccdf88a4e18fd43e70b99a8eef19a",
+      "kinds": [
+        "pagination.iterate"
+      ]
+    },
+    "fixtures/path-encoding.json": {
+      "sha256": "a34934c8f61bc857b2409adf7fc3f48c7b67384923e707eb41cca0d0d7cc3f08",
+      "kinds": [
+        "path.segment"
+      ]
+    },
     "fixtures/retry.json": {
       "sha256": "b84e78d5ac44b6401943ea663a57130c0f8ffca3089699317c7a6b1bba670f50",
       "kinds": [
