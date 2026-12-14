@@ -34,6 +34,7 @@ Each SDK has one base error type, with these kinds below it ([`shared/errors.md`
 - A status that is none of these (for example 418) raises the base error itself, with no narrower kind.
 - Every kind, the webhook verification error included, descends from the base.
 - A raw transport error (a failed `fetch`, an aborted request, a socket error) never reaches the caller. It is wrapped in the network kind, with the original kept as the cause.
+- That includes a failure while a download stream is being read (a connection reset mid-body, a timeout, a cancellation): it MUST surface as the network kind, with the cause kept. A local file-system error from a helper that writes the download to disk may stay the language's own I/O error, but the SDK's `AGENTS.md` documents it.
 - A wrapper package must not break the SDK's catches: a `catch` on any SDK error class matches what the wrapper throws. Where the wrapper had its own names before, it aliases them to the SDK's classes. A wrapper registers such aliases eagerly, because `catch` does not autoload.
 
 The API sends an error in one of four shapes: `{"error": {"code", "message"}}`, a flat `{"code", "message", …}`, Laravel's `{"message", "errors"}`, and `{"message"}` alone. A body that is not JSON is possible too (a gateway page). The SDK reads the code from `error.code`, else from the top-level `code`, and the field errors from the top-level `errors`.
@@ -58,7 +59,9 @@ The reasons a verification can fail with, and that the fixtures check, are `MISS
   - `.` and `..` are always refused before anything is sent: encoding cannot make them safe.
   - An SDK may refuse an id instead of encoding it (for example one outside `[A-Za-z0-9_-]`). It then raises its argument error and sends nothing.
 - **Idempotency.** An `Idempotency-Key` is generated on the two create calls. A caller can pass their own.
-- **GET and HEAD** are retried after a transport failure, a 408, a 429 or a 5xx.
+- **GET and HEAD** are retried after a transport failure, a 408, a 429 or a 5xx, with one exception: a **streamed media download** (`downloadVerificationMedia`).
+  - It is not retried after a status or a transport failure, because a partly consumed stream cannot be replayed. Only the uncounted clock-skew resend (after a 401 `TIMESTAMP_OUT_OF_RANGE`, see below) applies.
+  - A 429 on a download raises the rate-limit kind at once, carrying its `Retry-After` (null for `REAUTH_RATE_LIMITED`).
 - **POST and DELETE** are retried only:
   - when the request never left (DNS failure, connection refused);
   - after a 429: with `Retry-After` the SDK waits it, without it the SDK backs off. The one exception is `REAUTH_RATE_LIMITED`, which is raised at once and carries no wait (see the cap below);
@@ -82,6 +85,8 @@ MUST:
 SHOULD:
 
 - An auto-pagination iterator over `GET /v1/verifications` that follows `next_cursor` until it is null, with the same filters as the list call: an async iterator in Node, a generator in Python (and an async one on an async client), `iter.Seq2` in Go where the minimum Go version allows, an `Enumerator` in Ruby, a generator in PHP. An SDK that skips it lists the kind `pagination.iterate` as a named skip in its `AGENTS.md`.
+  - If the API returns a `next_cursor` that the same walk has already seen, the iterator stops with an error rather than looping for ever. The error is the SDK's base kind or the language's own runtime error; either is acceptable. No fixture covers this (the `pagination.iterate` schema cannot express an expected error), so it is a prose rule that each SDK tests itself.
+  - An iterator value that can be ranged or iterated again starts from the first page each time: it holds no shared mutable cursor.
 - A framework helper where the ecosystem expects one: a middleware, a handler or a Rack app that verifies webhooks.
 
 ## 8. Not in the standard
