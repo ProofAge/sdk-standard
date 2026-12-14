@@ -203,8 +203,8 @@ def check_retry(data: dict) -> list[str]:
                 code, _ = ref.parse_error_body(response["body"])
                 if response["status"] != 401 or code not in RESEND_CODES:
                     errors.append("%s: R6: a resend code appears outside a 401 answer" % where)
-                elif code == "TIMESTAMP_OUT_OF_RANGE" and _header(response["headers"], "Date") is None:
-                    errors.append("%s: R6: a TIMESTAMP_OUT_OF_RANGE answer carries a Date header" % where)
+                elif code == "TIMESTAMP_OUT_OF_RANGE" and i in resends and _header(response["headers"], "Date") is None:
+                    errors.append("%s: R6: a TIMESTAMP_OUT_OF_RANGE answer that starts a resend carries a Date header" % where)
             if i == len(steps) - 1:
                 break
             if i in resends:

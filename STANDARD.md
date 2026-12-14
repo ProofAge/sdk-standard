@@ -69,7 +69,7 @@ The reasons a verification can fail with, and that the fixtures check, are `MISS
 - **The cap.** A 429 whose `Retry-After` is at or below the cap is waited out and retried. Above the cap the rate-limit error is raised at once, carrying the wait. The cap is 60 seconds by default in every SDK and is a client option. `REAUTH_RATE_LIMITED` clears over 24 hours, so on any method it is raised at once as the rate-limit error with no wait (`retry_after` null).
 - **Attempts.** The default is 3 attempts in all. The backoff between attempts that have no `Retry-After` is the SDK's own.
 - **Signing again.** Each attempt is signed again with a new timestamp. The idempotency key stays the same.
-- **One resend that does not count as an attempt**, signed again with a new timestamp, after a 401 `REPLAYED_REQUEST` on a request other than GET, and after a 401 `TIMESTAMP_OUT_OF_RANGE`. Each of the two resends happens at most once per call. `retry.json` covers both: such a resend is an extra request, it is not one of `max_attempts`, and no wait is recorded for it. After a `TIMESTAMP_OUT_OF_RANGE` the SDK may take the time from the answer's `Date` header, so the fixture's answer carries one a second after the fixture clock. A 401 `REPLAYED_REQUEST` on a GET is not resent.
+- **One resend that does not count as an attempt**, signed again with a new timestamp, after a 401 `REPLAYED_REQUEST` on a request other than GET, and after a 401 `TIMESTAMP_OUT_OF_RANGE`. Each of the two resends happens at most once per call. `retry.json` covers both: such a resend is an extra request, it is not one of `max_attempts`, and no wait is recorded for it. After a `TIMESTAMP_OUT_OF_RANGE` the SDK MUST resend (once, uncounted) only when the answer carries a parseable `Date` header, and MUST sign the resend with the time learned from it. Without a parseable `Date` header it raises the error and sends nothing more. The fixture's answer carries a `Date` one second after the fixture clock; another case has none. A 401 `REPLAYED_REQUEST` on a GET is not resent.
 
 ## 7. Shipping (MUST) and SHOULD
 
@@ -207,6 +207,7 @@ The runner builds a client with the fixture `secret`, the case's attempts and ca
 
 Comparing waits. An SDK may sleep to the next whole second before it signs a non-GET request again (two identical requests signed in the same second share a signature). So a runner compares the recorded waits like this:
 
+- the recorded wait of a gap is the sum of all sleeps between two consecutive requests;
 - the gap after an answer that starts an uncounted resend is not compared at all;
 - an expected integer `n` must equal the recorded wait on a GET, and on any other method may be exceeded by up to 1.1 seconds (`n <= recorded <= n + 1.1`);
 - an expected `"backoff"` matches any recorded wait above zero.
@@ -254,7 +255,7 @@ The runner makes the call against a fake transport. Either one request was sent,
   - the vendored files match the vendored manifest, and `manifest.json` is valid against `schemas/manifest.schema.json`;
   - every case passes (see the dispatch rules below);
   - `AGENTS.md` contains the text of each shared file, without its final newline, as one unbroken run of characters.
-- A weekly scheduled job compares the bundled spec and the vendored manifest with the live ones. The live reference for the standard is the newest tag of the form `v<N>`, found with `git ls-remote --tags https://github.com/ProofAge/sdk-standard`, never `main`, which may hold drafts that are not released. The job fetches `https://raw.githubusercontent.com/ProofAge/sdk-standard/v<N>/manifest.json` and fails when it differs from the vendored one.
+- A weekly scheduled job compares the bundled spec and the vendored manifest with the live ones. The live reference for the standard is the highest tag of the form `v<N>`, compared as a number (`v10` is newer than `v9`), found with `git ls-remote --tags https://github.com/ProofAge/sdk-standard`, never `main`, which may hold drafts that are not released. The job fetches `https://raw.githubusercontent.com/ProofAge/sdk-standard/v<N>/manifest.json` and fails when it differs from the vendored one. While no `v<N>` tag exists there is nothing to compare: the job skips with a clear message (for example "no released standard tag yet") and does not fail.
 - `README.md`, `AGENTS.md` and, where it exists, `CLAUDE.md` say "Implements ProofAge SDK standard v1" with a link to this repository at that tag. Each declared version equals the `standard` of the vendored manifest.
 
 ### Dispatch (MUST)

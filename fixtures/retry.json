@@ -856,6 +856,7 @@
       "kind": "retry.sequence",
       "name": "GET is retried after a 429 without Retry-After",
       "operation": "getVerification",
+      "note": "Synthetic: the API always sends Retry-After on RATE_LIMIT. This case pins the client, which backs off when the header is missing.",
       "steps": [
         {
           "response": {
@@ -882,6 +883,7 @@
       "kind": "retry.sequence",
       "name": "POST is retried after a 429 without Retry-After",
       "operation": "submitVerification",
+      "note": "Synthetic: the API always sends Retry-After on RATE_LIMIT. This case pins the client, which backs off when the header is missing.",
       "steps": [
         {
           "response": {
@@ -1099,6 +1101,7 @@
       "kind": "retry.sequence",
       "name": "a timestamp out of range is signed again and sent once more",
       "operation": "getVerification",
+      "note": "Synthetic: the Date header is only one second ahead of the fixture clock, so the resend is signed later than the first request. The server does not send this exact answer; the case pins client behaviour.",
       "config": {
         "max_attempts": 1
       },
@@ -1121,6 +1124,31 @@
         "waits": [],
         "outcome": {
           "result": "success"
+        }
+      }
+    },
+    {
+      "kind": "retry.sequence",
+      "name": "a timestamp out of range without a Date header is raised",
+      "operation": "getVerification",
+      "note": "Without a parseable Date header the SDK cannot learn the time, so it resends nothing and raises the error.",
+      "steps": [
+        {
+          "response": {
+            "status": 401,
+            "headers": {},
+            "body": "{\"error\":{\"code\":\"TIMESTAMP_OUT_OF_RANGE\",\"message\":\"X-Timestamp must be the current Unix time in seconds, within 300 seconds of the server clock\"}}"
+          }
+        }
+      ],
+      "expect": {
+        "attempts": 1,
+        "waits": [],
+        "outcome": {
+          "result": "error",
+          "error_kind": "authentication",
+          "status": 401,
+          "code": "TIMESTAMP_OUT_OF_RANGE"
         }
       }
     },

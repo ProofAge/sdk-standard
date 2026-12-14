@@ -287,7 +287,7 @@ class RetryTest(unittest.TestCase):
 
     def test_the_fixture_as_written_is_consistent(self):
         self.assertEqual(sem.check_retry(self.data), [])
-        self.assertEqual(len(self.data["cases"]), 40)
+        self.assertEqual(len(self.data["cases"]), 41)
         self.assertEqual(self.data["defaults"], {"max_attempts": 3, "retry_after_cap": 60})
 
     def test_r1_waits_are_one_fewer_than_attempts(self):
@@ -355,6 +355,17 @@ class RetryTest(unittest.TestCase):
         self.assertIn("Date", tor["headers"])
         errors = self.mutated("a timestamp out of range is signed again and sent once more", lambda c: c["steps"][0]["response"]["headers"].pop("Date"))
         self.assertTrue(any("R6:" in e for e in errors), errors)
+
+    def test_a_timestamp_out_of_range_without_date_is_raised_after_one_request(self):
+        case = self.cases["a timestamp out of range without a Date header is raised"]
+        self.assertEqual(case["expect"]["attempts"], 1)
+        self.assertNotIn("Date", case["steps"][0]["response"]["headers"])
+        self.assertEqual(case["expect"]["outcome"]["code"], "TIMESTAMP_OUT_OF_RANGE")
+
+    def test_synthetic_cases_say_so_in_a_note(self):
+        for name in ("GET is retried after a 429 without Retry-After", "POST is retried after a 429 without Retry-After",
+                     "a timestamp out of range is signed again and sent once more"):
+            self.assertIn("Synthetic", self.cases[name]["note"], name)
 
     def test_a_second_replay_and_a_replayed_get_are_not_resent(self):
         self.assertEqual(self.cases["a second replay is raised, not resent again"]["expect"]["attempts"], 2)
