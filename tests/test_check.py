@@ -33,6 +33,7 @@ class ManifestTest(unittest.TestCase):
         sha = lambda p: hashlib.sha256((self.root / p).read_bytes()).hexdigest()
         self.assertEqual(manifest, {"standard": "1", "files": {
             "fixtures/x.json": {"sha256": sha("fixtures/x.json"), "kinds": ["a.one", "b.two"]},
+            "schemas/manifest.schema.json": {"sha256": sha("schemas/manifest.schema.json")},
             "shared/y.md": {"sha256": sha("shared/y.md")},
         }})
 
@@ -67,6 +68,21 @@ class ManifestTest(unittest.TestCase):
         before = check.compute_manifest(self.root)["files"]["shared/y.md"]["sha256"]
         (self.root / "shared" / "y.md").write_bytes(b"text\r\n")
         self.assertNotEqual(check.compute_manifest(self.root)["files"]["shared/y.md"]["sha256"], before)
+
+    def test_schemas_are_vendored_and_listed(self):
+        self.assertIn("schemas/manifest.schema.json", check.vendored_files(self.root))
+
+    def test_the_kinds_a_schema_allows_equal_the_kinds_the_fixture_uses(self):
+        schema = {"type": "object", "properties": {"cases": {"type": "array", "items": {"oneOf": [
+            {"properties": {"kind": {"const": "a.one"}}}, {"properties": {"kind": {"const": "b.two"}}}]}}}}
+        (self.root / "schemas" / "x.schema.json").write_text(json.dumps(schema))
+        self.assertEqual(check.check_kinds(self.root), [])
+        schema["properties"]["cases"]["items"]["oneOf"].append({"properties": {"kind": {"const": "c.three"}}})
+        (self.root / "schemas" / "x.schema.json").write_text(json.dumps(schema))
+        self.assertTrue(any("c.three" in e for e in check.check_kinds(self.root)))
+        (self.root / "fixtures" / "x.json").write_text(json.dumps({"cases": [{"kind": "z.other"}]}))
+        errors = "\n".join(check.check_kinds(self.root))
+        self.assertIn("z.other", errors)
 
     def test_kinds_in_reads_the_four_hmac_arrays(self):
         data = {"json": [{"kind": "hmac.request"}], "multipart": [{"kind": "hmac.multipart"}]}

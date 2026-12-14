@@ -42,7 +42,7 @@ The API sends an error in one of four shapes: `{"error": {"code", "message"}}`, 
 
 - Verification runs over the raw body bytes, with a timestamp tolerance (300 seconds by default), a constant-time comparison, and the canonical-JSON fallback: when the signature does not match the raw bytes, the SDK re-encodes the parsed body compactly, without escaping slashes or non-ASCII characters, and tries again.
 - The timestamp is accepted when `abs(now - timestamp) <= tolerance`.
-- A typed event exposes `event`, `status`, `reason` (with its reason type) and the delivery ID from `X-ProofAge-Webhook-Delivery-Id`. A payload without `event` is read as `status.updated`. The SDK's docs say to dispatch on `event` first: `data.updated` is a document correction, not a decision.
+- A typed event exposes `event`, `status`, `reason` (with its reason type) and the delivery ID from `X-ProofAge-Webhook-Delivery-Id`. **A payload without `event` MUST be read as `status.updated`**, as the public webhook schema says (a retry of an older delivery has no `event`). An SDK that returns null, an empty string or nil for it today changes visibly with this version. The SDK's docs say to dispatch on `event` first: `data.updated` is a document correction, not a decision.
 - A test helper builds a signed webhook request (body, `X-HMAC-Signature`, `X-Timestamp`, `X-Auth-Client` and the delivery ID) from a payload, a secret and a time, so integrators can test their handler without ProofAge. It signs the exact bytes it returns as the body.
 - [`shared/webhooks.md`](shared/webhooks.md) is the paragraph each `AGENTS.md` carries.
 
@@ -61,15 +61,15 @@ The reasons a verification can fail with, and that the fixtures check, are `MISS
 - **GET and HEAD** are retried after a transport failure, a 408, a 429 or a 5xx.
 - **POST and DELETE** are retried only:
   - when the request never left (DNS failure, connection refused);
-  - after a 429 that carries `Retry-After`;
+  - after a 429: with `Retry-After` the SDK waits it, without it the SDK backs off. The one exception is `REAUTH_RATE_LIMITED`, which is raised at once and carries no wait (see the cap below);
   - when the call carries an `Idempotency-Key`. Such a call is then retried like a GET, and also after a 409 `IDEMPOTENCY_KEY_IN_PROGRESS`, waiting its `Retry-After`.
 
-  Never after a 5xx, a timeout or a 408 otherwise: the server may already have acted. DELETE is retried like a POST.
-- **Personal-data erasure** is never retried after a 409, a 5xx or a request that may have arrived.
-- **The cap.** A 429 whose `Retry-After` is at or below the cap is waited out and retried. Above the cap the rate-limit error is raised at once, carrying the wait. The cap is 60 seconds by default in every SDK and is a client option. `REAUTH_RATE_LIMITED` has no `Retry-After` and is raised at once.
+  Never after a 5xx, a timeout or a 408 otherwise: the server may already have acted. DELETE is retried like a POST. A 429 is retried the same way on every method, GET and HEAD included: `Retry-After` when there is one, the SDK's backoff when there is none.
+- **Personal-data erasure** (`DELETE /v1/verifications/{id}/personal-data`) follows the POST and DELETE rules and nothing more: it is retried when the request never left, and after a 429 (the limiter refused it before anything ran). It is never retried after a 409, a 5xx or a request that may have arrived, because the erasure may already have happened.
+- **The cap.** A 429 whose `Retry-After` is at or below the cap is waited out and retried. Above the cap the rate-limit error is raised at once, carrying the wait. The cap is 60 seconds by default in every SDK and is a client option. `REAUTH_RATE_LIMITED` clears over 24 hours, so on any method it is raised at once as the rate-limit error with no wait (`retry_after` null).
 - **Attempts.** The default is 3 attempts in all. The backoff between attempts that have no `Retry-After` is the SDK's own.
 - **Signing again.** Each attempt is signed again with a new timestamp. The idempotency key stays the same.
-- **One resend that does not count as an attempt**, signed again with a new timestamp, after a 401 `REPLAYED_REQUEST` on a request other than GET, and after a 401 `TIMESTAMP_OUT_OF_RANGE`. The fixtures leave these two codes out, because one response would not be the whole exchange.
+- **One resend that does not count as an attempt**, signed again with a new timestamp, after a 401 `REPLAYED_REQUEST` on a request other than GET, and after a 401 `TIMESTAMP_OUT_OF_RANGE`. Each of the two resends happens at most once per call. `retry.json` covers both: such a resend is an extra request, it is not one of `max_attempts`, and no wait is recorded for it. After a `TIMESTAMP_OUT_OF_RANGE` the SDK may take the time from the answer's `Date` header, so the fixture's answer carries one a second after the fixture clock. A 401 `REPLAYED_REQUEST` on a GET is not resent.
 
 ## 7. Shipping (MUST) and SHOULD
 
@@ -196,8 +196,8 @@ Top level: `version`, `defaults` (`{"max_attempts": 3, "retry_after_cap": 60}`),
 | `config` | object, optional | `max_attempts` and/or `retry_after_cap`, overriding `defaults` |
 | `idempotency_key` | string, optional | a key the caller supplies |
 | `steps` | array | what the transport answers, in order. Each step is `{"response": …}`, `{"success": true}` (the operation's `success` response), `{"transport": "not_sent"}` (the request never left: DNS failure, connection refused) or `{"transport": "sent"}` (it may have reached the server: a timeout, a reset) |
-| `expect.attempts` | integer | requests made |
-| `expect.waits` | array | the waits between attempts: an integer (seconds, from `Retry-After`, exact) or `"backoff"` (the SDK's own backoff, any positive length) |
+| `expect.attempts` | integer | requests made, an uncounted resend included |
+| `expect.waits` | array | the waits between counted attempts (none for the gap before an uncounted resend): an integer (seconds, from `Retry-After`, exact) or `"backoff"` (the SDK's own backoff, any positive length) |
 | `expect.outcome` | object | `{"result": "success"}` or `{"result": "error", "error_kind", "status" (null for `network`), "code", optional "retry_after"}` |
 
 The runner builds a client with the fixture `secret`, the case's attempts and cap and the SDK's default backoff, over a fake transport that returns the steps, a fake sleep that records each wait and advances a fake clock by it, and a clock that starts at the fixture clock. It makes the call and asserts `attempts`, `waits` and `outcome`, and for every case:
@@ -205,7 +205,13 @@ The runner builds a client with the fixture `secret`, the case's attempts and ca
 - every request carries `X-HMAC-Signature` and `X-Timestamp`, and each attempt's `X-Timestamp` is later than the one before (each attempt is signed again);
 - on a `keyed` operation every attempt carries the same `Idempotency-Key`, equal to `idempotency_key` when the case gives one; on other operations the header is absent.
 
-A runner may drop recorded waits shorter than one second: an SDK may wait for the next second before it signs a non-GET request again.
+Comparing waits. An SDK may sleep to the next whole second before it signs a non-GET request again (two identical requests signed in the same second share a signature). So a runner compares the recorded waits like this:
+
+- the gap after an answer that starts an uncounted resend is not compared at all;
+- an expected integer `n` must equal the recorded wait on a GET, and on any other method may be exceeded by up to 1.1 seconds (`n <= recorded <= n + 1.1`);
+- an expected `"backoff"` matches any recorded wait above zero.
+
+The counted attempts are `expect.attempts` minus the resends. `max_attempts` counts requests that are not an uncounted resend.
 
 ### `pagination.json`
 
@@ -215,11 +221,11 @@ Top level: `version`, `operation` (`"listVerifications"`), `item_template` (one 
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `params` | object of strings | the filters given to the iterator (`status`, `external_id`, `limit`) |
+| `params` | object of strings | the filters given to the iterator (`status`, `external_id`, `limit`). Every value is a string, `limit` included: a runner converts `limit` to the integer its SDK takes, and the request's query value is that number written in decimal |
 | `pages` | array of `{"ids": [string], "next_cursor": string or null}` | the answers, in order. The runner builds each item from `item_template` with `id` replaced, and answers `{"data": […], "next_cursor": …}` |
 | `take` | integer or null | stop consuming after this many items; null reads to the end |
 | `expect.ids` | array of strings | the ids the iterator yields, in order |
-| `expect.queries` | array of objects of strings | the decoded query parameters of each request made, in order |
+| `expect.queries` | array of objects of strings | the query parameters of each request made, in order, percent-decoded (`%20` is a space, `+` is a literal plus: this is not form decoding) |
 
 The runner asserts the yielded ids, the number of requests, and that each request's decoded query equals `expect.queries[i]` (parameter order does not matter). Requests that `take` makes unnecessary are never sent.
 
@@ -241,15 +247,20 @@ The runner makes the call against a fake transport. Either one request was sent,
 
 ## 10. Vendoring and drift
 
-- An SDK commits `fixtures/`, `shared/` and `manifest.json` together under one directory, with the paths unchanged.
+- An SDK commits `fixtures/`, `schemas/`, `shared/` and `manifest.json` together under one directory, with the paths unchanged. The schemas are vendored so an SDK can validate its copy: `schemas/manifest.schema.json` for `manifest.json`, and `schemas/<fixture>.schema.json` for each fixture.
 - Its sync script fetches `https://raw.githubusercontent.com/ProofAge/sdk-standard/<tag>/<path>` and honours `PROOFAGE_STANDARD_SRC=<local directory>`.
 - Its CI checks that:
   - the generated types equal the bundled spec's `x-proofage`;
-  - the vendored files match the vendored manifest;
-  - every case passes, and a case of an unknown kind fails;
+  - the vendored files match the vendored manifest, and `manifest.json` is valid against `schemas/manifest.schema.json`;
+  - every case passes (see the dispatch rules below);
   - `AGENTS.md` contains the text of each shared file, without its final newline, as one unbroken run of characters.
-- A weekly scheduled job compares the bundled spec and the vendored manifest with the live ones.
-- `README.md`, `AGENTS.md` and, where it exists, `CLAUDE.md` say "Implements ProofAge SDK standard v1" with a link to this repository at that tag.
+- A weekly scheduled job compares the bundled spec and the vendored manifest with the live ones. The live reference for the standard is the newest tag of the form `v<N>`, found with `git ls-remote --tags https://github.com/ProofAge/sdk-standard`, never `main`, which may hold drafts that are not released. The job fetches `https://raw.githubusercontent.com/ProofAge/sdk-standard/v<N>/manifest.json` and fails when it differs from the vendored one.
+- `README.md`, `AGENTS.md` and, where it exists, `CLAUDE.md` say "Implements ProofAge SDK standard v1" with a link to this repository at that tag. Each declared version equals the `standard` of the vendored manifest.
+
+### Dispatch (MUST)
+
+- A runner has one dispatch table from `kind` to a handler. The table's keys are exactly the union of the `kinds` lists in `manifest.json`, minus the kinds the SDK names as explicit skips (a SHOULD feature, listed in its `AGENTS.md`). A kind in the manifest that is neither handled nor named as a skip fails the SDK's tests, and so does a case whose kind is not in the table.
+- Each SDK has a required test that feeds the runner the made-up case `{"kind": "x.unknown-kind", "name": "unknown kind"}` and asserts that the run fails. The kind `x.unknown-kind` is reserved for this: no fixture ever uses it, and no version of the standard defines it.
 
 ## 11. Versions
 

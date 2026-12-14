@@ -287,7 +287,7 @@ class RetryTest(unittest.TestCase):
 
     def test_the_fixture_as_written_is_consistent(self):
         self.assertEqual(sem.check_retry(self.data), [])
-        self.assertEqual(len(self.data["cases"]), 29)
+        self.assertEqual(len(self.data["cases"]), 40)
         self.assertEqual(self.data["defaults"], {"max_attempts": 3, "retry_after_cap": 60})
 
     def test_r1_waits_are_one_fewer_than_attempts(self):
@@ -323,13 +323,57 @@ class RetryTest(unittest.TestCase):
         self.assertTrue(any("R5:" in e for e in errors), errors)
 
     def test_r6_no_resend_codes_and_whole_second_retry_after(self):
-        text = (REPO / "fixtures" / "retry.json").read_text()
-        self.assertNotIn("REPLAYED_REQUEST", text)
-        self.assertNotIn("TIMESTAMP_OUT_OF_RANGE", text)
+        for case in self.data["cases"]:   # the two resend codes appear only as 401 answers that start a resend
+            for step in case["steps"]:
+                if "response" in step and ("REPLAYED_REQUEST" in step["response"]["body"] or "TIMESTAMP_OUT_OF_RANGE" in step["response"]["body"]):
+                    self.assertEqual(step["response"]["status"], 401)
         errors = self.mutated("GET is retried after a 5xx", lambda c: c["steps"][0]["response"].update(body='{"error":{"code":"REPLAYED_REQUEST","message":"x"}}'))
         self.assertTrue(any("R6:" in e for e in errors), errors)
         errors = self.mutated("GET is retried after a 5xx", lambda c: c["steps"][0]["response"]["headers"].update({"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}))
         self.assertTrue(any("R6:" in e for e in errors), errors)
+
+    def test_r8_a_reauth_limit_is_never_followed_by_another_request(self):
+        errors = self.mutated("REAUTH_RATE_LIMITED is raised at once", lambda c: (c["steps"].append({"success": True}), c["expect"].update(attempts=2, waits=["backoff"], outcome={"result": "success"})))
+        self.assertTrue(any("R8:" in e for e in errors), errors)
+
+    def test_r9_a_step_is_followed_only_when_the_standard_retries_it(self):
+        errors = self.mutated("a 404 is not retried", lambda c: (c["steps"].append({"success": True}), c["expect"].update(attempts=2, waits=["backoff"], outcome={"result": "success"})))
+        self.assertTrue(any("R9:" in e for e in errors), errors)
+        errors = self.mutated("POST without a key is not retried after a 5xx", lambda c: (c["steps"].append({"success": True}), c["expect"].update(attempts=2, waits=["backoff"], outcome={"result": "success"})))
+        self.assertTrue(any("R9:" in e for e in errors), errors)
+        errors = self.mutated("GET is retried after a 5xx", lambda c: c.update(config={"max_attempts": 5}) or c.update(steps=c["steps"][:1]) or c["expect"].update(attempts=1, waits=[], outcome={"result": "error", "error_kind": "server", "status": 503, "code": None}))
+        self.assertTrue(any("R9:" in e for e in errors), errors)
+
+    def test_a_resend_counts_no_attempt_and_waits_for_nothing(self):
+        for name, code in (("a replayed request is signed again and sent once more", "REPLAYED_REQUEST"),
+                           ("a timestamp out of range is signed again and sent once more", "TIMESTAMP_OUT_OF_RANGE")):
+            case = self.cases[name]
+            self.assertEqual(case["config"], {"max_attempts": 1})
+            self.assertEqual((case["expect"]["attempts"], case["expect"]["waits"], case["expect"]["outcome"]), (2, [], {"result": "success"}))
+            self.assertIn(code, case["steps"][0]["response"]["body"])
+        tor = self.cases["a timestamp out of range is signed again and sent once more"]["steps"][0]["response"]
+        self.assertIn("Date", tor["headers"])
+        errors = self.mutated("a timestamp out of range is signed again and sent once more", lambda c: c["steps"][0]["response"]["headers"].pop("Date"))
+        self.assertTrue(any("R6:" in e for e in errors), errors)
+
+    def test_a_second_replay_and_a_replayed_get_are_not_resent(self):
+        self.assertEqual(self.cases["a second replay is raised, not resent again"]["expect"]["attempts"], 2)
+        self.assertEqual(self.cases["a replayed GET is not resent"]["expect"]["attempts"], 1)
+
+    def test_rate_limit_cases_carry_no_x_ratelimit_headers_that_could_disagree(self):
+        for case in self.data["cases"]:
+            for step in case["steps"]:
+                for name in step.get("response", {}).get("headers", {}):
+                    self.assertFalse(name.lower().startswith("x-ratelimit"), case["name"])
+
+    def test_new_pins(self):
+        n = self.cases
+        self.assertEqual(n["GET is retried after a 429 without Retry-After"]["expect"]["waits"], ["backoff"])
+        self.assertEqual(n["POST is retried after a 429 without Retry-After"]["expect"]["waits"], ["backoff"])
+        self.assertEqual(n["a lower max_attempts stops sooner"]["config"], {"max_attempts": 2})
+        self.assertEqual(n["a higher max_attempts keeps going"]["expect"]["attempts"], 5)
+        self.assertEqual(n["an erasure waits out a 429 with Retry-After"]["expect"]["waits"], [2])
+        self.assertEqual(n["an erasure is retried when the request never left"]["expect"]["attempts"], 2)
 
     def test_r7_operation_exists_and_key_only_on_keyed_operations(self):
         errors = self.mutated("GET is retried after a 5xx", lambda c: c.update(operation="nope"))

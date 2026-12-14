@@ -128,8 +128,48 @@ def _header(headers: dict, name: str):
     return None
 
 
+RESEND_CODES = ("REPLAYED_REQUEST", "TIMESTAMP_OUT_OF_RANGE")
+
+
+def _resend_indexes(steps: list, method: str) -> set:
+    """Steps that are answered by the one uncounted resend: the first 401 of each resend code, not the last step."""
+    found, seen = set(), set()
+    for i, step in enumerate(steps[:-1]):
+        response = step.get("response")
+        if not response or response["status"] != 401:
+            continue
+        code, _ = ref.parse_error_body(response["body"])
+        if code in RESEND_CODES and code not in seen and not (code == "REPLAYED_REQUEST" and method == "GET"):
+            seen.add(code)
+            found.add(i)
+    return found
+
+
+def _retryable(step: dict, operation: dict, op_name: str, cap: int) -> bool:
+    """Whether the standard retries after this step (a resend is handled apart)."""
+    idempotent = operation["method"] in ("GET", "HEAD") or (operation["keyed"] and op_name != "erasePersonalData")
+    if "success" in step:
+        return False
+    if "transport" in step:
+        return step["transport"] == "not_sent" or idempotent
+    response = step["response"]
+    status = response["status"]
+    retry_after = _header(response["headers"], "Retry-After")
+    code, _ = ref.parse_error_body(response["body"])
+    if status == 429:
+        if code == "REAUTH_RATE_LIMITED":
+            return False
+        return retry_after is None or (retry_after.isdigit() and int(retry_after) <= cap)
+    if status == 409:
+        return operation["keyed"] and code == "IDEMPOTENCY_KEY_IN_PROGRESS" and (
+            retry_after is None or (retry_after.isdigit() and int(retry_after) <= cap))
+    if status == 408 or 500 <= status <= 599:
+        return idempotent
+    return False
+
+
 def check_retry(data: dict) -> list[str]:
-    """Rules R1 to R7 of the retry fixture; see STANDARD.md."""
+    """Rules R1 to R9 of the retry fixture; see STANDARD.md."""
     errors: list[str] = []
     defaults = data["defaults"]
     names = set()
@@ -143,31 +183,51 @@ def check_retry(data: dict) -> list[str]:
         operation = data["operations"].get(case["operation"])
         if operation is None:
             errors.append("%s: R7: operation %r is not in operations" % (where, case["operation"]))
-        elif "idempotency_key" in case and not operation["keyed"]:
+            continue
+        if "idempotency_key" in case and not operation["keyed"]:
             errors.append("%s: R7: idempotency_key on an operation that is not keyed" % where)
+        resends = _resend_indexes(steps, operation["method"])
         attempts, waits = expect["attempts"], expect["waits"]
-        if len(waits) != attempts - 1:
-            errors.append("%s: R1: %d waits for %d attempts" % (where, len(waits), attempts))
-        if len(steps) != attempts or attempts > config["max_attempts"]:
-            errors.append("%s: R2: %d steps, %d attempts, at most %d allowed" % (where, len(steps), attempts, config["max_attempts"]))
+        counted = attempts - len(resends)
+        if len(waits) != counted - 1:
+            errors.append("%s: R1: %d waits for %d counted attempts (%d requests, %d resends)" % (where, len(waits), counted, attempts, len(resends)))
+        if len(steps) != attempts or counted > config["max_attempts"]:
+            errors.append("%s: R2: %d steps, %d counted attempts, at most %d allowed" % (where, len(steps), counted, config["max_attempts"]))
+        wait_index = 0
         for i, step in enumerate(steps):
             response = step.get("response")
             retry_after = _header(response["headers"], "Retry-After") if response else None
             if retry_after is not None and (not retry_after.isdigit() or int(retry_after) < 1):
                 errors.append("%s: R6: Retry-After %r is not a whole number of seconds, at least 1" % (where, retry_after))
-            if response and any(c in response["body"] for c in ("REPLAYED_REQUEST", "TIMESTAMP_OUT_OF_RANGE")):
-                errors.append("%s: R6: a body names a code several SDKs resend after" % where)
-            if i < len(waits):
+            if response and any(c in response["body"] for c in RESEND_CODES):
+                code, _ = ref.parse_error_body(response["body"])
+                if response["status"] != 401 or code not in RESEND_CODES:
+                    errors.append("%s: R6: a resend code appears outside a 401 answer" % where)
+                elif code == "TIMESTAMP_OUT_OF_RANGE" and _header(response["headers"], "Date") is None:
+                    errors.append("%s: R6: a TIMESTAMP_OUT_OF_RANGE answer carries a Date header" % where)
+            if i == len(steps) - 1:
+                break
+            if i in resends:
+                continue   # the resend follows at once: no wait is recorded for it
+            if wait_index < len(waits):
                 honoured = response and response["status"] in (429, 409) and retry_after is not None
                 if honoured:
                     wanted = int(retry_after) if retry_after.isdigit() else None
-                    if waits[i] != wanted or (wanted is not None and wanted > config["retry_after_cap"]):
-                        errors.append("%s: R3: wait %d is %r, expected the Retry-After %r within the cap %d" % (where, i, waits[i], retry_after, config["retry_after_cap"]))
-                elif waits[i] != "backoff":
-                    errors.append("%s: R3: wait %d is %r, expected \"backoff\"" % (where, i, waits[i]))
-            elif i < len(steps) - 1:
+                    if waits[wait_index] != wanted or (wanted is not None and wanted > config["retry_after_cap"]):
+                        errors.append("%s: R3: wait %d is %r, expected the Retry-After %r within the cap %d" % (where, wait_index, waits[wait_index], retry_after, config["retry_after_cap"]))
+                elif waits[wait_index] != "backoff":
+                    errors.append("%s: R3: wait %d is %r, expected \"backoff\"" % (where, wait_index, waits[wait_index]))
+            else:
                 errors.append("%s: R3: step %d is followed by another step but has no wait" % (where, i))
+            wait_index += 1
+            if response and response["status"] == 429 and ref.parse_error_body(response["body"])[0] == "REAUTH_RATE_LIMITED":
+                errors.append("%s: R8: REAUTH_RATE_LIMITED is raised at once, no request follows it" % where)
+            elif not _retryable(step, operation, case["operation"], config["retry_after_cap"]):
+                errors.append("%s: R9: step %d is not retried by the standard, yet another request follows" % (where, i))
         last = steps[-1]
+        if "success" not in last and counted < config["max_attempts"] and (len(steps) - 1) not in resends:
+            if _retryable(last, operation, case["operation"], config["retry_after_cap"]) and _resend_indexes(steps, operation["method"]) == resends:
+                errors.append("%s: R9: the last step is retried by the standard and attempts are left, yet the case stops" % where)
         outcome = expect["outcome"]
         if ("success" in last) != (outcome["result"] == "success"):
             errors.append("%s: R4: the outcome does not follow the last step" % where)

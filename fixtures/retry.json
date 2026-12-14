@@ -178,10 +178,7 @@
           "response": {
             "status": 429,
             "headers": {
-              "Retry-After": "2",
-              "X-RateLimit-Limit": "60",
-              "X-RateLimit-Remaining": "0",
-              "X-RateLimit-Reset": "1795049095"
+              "Retry-After": "2"
             },
             "body": "{\"error\":{\"code\":\"RATE_LIMIT\",\"message\":\"Too many requests. Please try again later.\"}}"
           }
@@ -209,10 +206,7 @@
           "response": {
             "status": 429,
             "headers": {
-              "Retry-After": "60",
-              "X-RateLimit-Limit": "60",
-              "X-RateLimit-Remaining": "0",
-              "X-RateLimit-Reset": "1795049095"
+              "Retry-After": "60"
             },
             "body": "{\"error\":{\"code\":\"RATE_LIMIT\",\"message\":\"Too many requests. Please try again later.\"}}"
           }
@@ -240,10 +234,7 @@
           "response": {
             "status": 429,
             "headers": {
-              "Retry-After": "61",
-              "X-RateLimit-Limit": "60",
-              "X-RateLimit-Remaining": "0",
-              "X-RateLimit-Reset": "1795049095"
+              "Retry-After": "61"
             },
             "body": "{\"error\":{\"code\":\"RATE_LIMIT\",\"message\":\"Too many requests. Please try again later.\"}}"
           }
@@ -270,10 +261,7 @@
           "response": {
             "status": 429,
             "headers": {
-              "Retry-After": "1",
-              "X-RateLimit-Limit": "60",
-              "X-RateLimit-Remaining": "0",
-              "X-RateLimit-Reset": "1795049095"
+              "Retry-After": "1"
             },
             "body": "{\"error\":{\"code\":\"RATE_LIMIT\",\"message\":\"Too many requests. Please try again later.\"}}"
           }
@@ -282,10 +270,7 @@
           "response": {
             "status": 429,
             "headers": {
-              "Retry-After": "1",
-              "X-RateLimit-Limit": "60",
-              "X-RateLimit-Remaining": "0",
-              "X-RateLimit-Reset": "1795049095"
+              "Retry-After": "1"
             },
             "body": "{\"error\":{\"code\":\"RATE_LIMIT\",\"message\":\"Too many requests. Please try again later.\"}}"
           }
@@ -294,10 +279,7 @@
           "response": {
             "status": 429,
             "headers": {
-              "Retry-After": "1",
-              "X-RateLimit-Limit": "60",
-              "X-RateLimit-Remaining": "0",
-              "X-RateLimit-Reset": "1795049095"
+              "Retry-After": "1"
             },
             "body": "{\"error\":{\"code\":\"RATE_LIMIT\",\"message\":\"Too many requests. Please try again later.\"}}"
           }
@@ -405,10 +387,7 @@
           "response": {
             "status": 429,
             "headers": {
-              "Retry-After": "10",
-              "X-RateLimit-Limit": "60",
-              "X-RateLimit-Remaining": "0",
-              "X-RateLimit-Reset": "1795049095"
+              "Retry-After": "10"
             },
             "body": "{\"error\":{\"code\":\"RATE_LIMIT\",\"message\":\"Too many requests. Please try again later.\"}}"
           }
@@ -438,10 +417,7 @@
           "response": {
             "status": 429,
             "headers": {
-              "Retry-After": "90",
-              "X-RateLimit-Limit": "60",
-              "X-RateLimit-Remaining": "0",
-              "X-RateLimit-Reset": "1795049095"
+              "Retry-After": "90"
             },
             "body": "{\"error\":{\"code\":\"RATE_LIMIT\",\"message\":\"Too many requests. Please try again later.\"}}"
           }
@@ -535,10 +511,7 @@
           "response": {
             "status": 429,
             "headers": {
-              "Retry-After": "3",
-              "X-RateLimit-Limit": "60",
-              "X-RateLimit-Remaining": "0",
-              "X-RateLimit-Reset": "1795049095"
+              "Retry-After": "3"
             },
             "body": "{\"error\":{\"code\":\"RATE_LIMIT\",\"message\":\"Too many requests. Please try again later.\"}}"
           }
@@ -788,10 +761,7 @@
           "response": {
             "status": 429,
             "headers": {
-              "Retry-After": "1",
-              "X-RateLimit-Limit": "60",
-              "X-RateLimit-Remaining": "0",
-              "X-RateLimit-Reset": "1795049095"
+              "Retry-After": "1"
             },
             "body": "{\"error\":{\"code\":\"RATE_LIMIT\",\"message\":\"Too many requests. Please try again later.\"}}"
           }
@@ -879,6 +849,336 @@
           "error_kind": "network",
           "status": null,
           "code": null
+        }
+      }
+    },
+    {
+      "kind": "retry.sequence",
+      "name": "GET is retried after a 429 without Retry-After",
+      "operation": "getVerification",
+      "steps": [
+        {
+          "response": {
+            "status": 429,
+            "headers": {},
+            "body": "{\"error\":{\"code\":\"RATE_LIMIT\",\"message\":\"Too many requests. Please try again later.\"}}"
+          }
+        },
+        {
+          "success": true
+        }
+      ],
+      "expect": {
+        "attempts": 2,
+        "waits": [
+          "backoff"
+        ],
+        "outcome": {
+          "result": "success"
+        }
+      }
+    },
+    {
+      "kind": "retry.sequence",
+      "name": "POST is retried after a 429 without Retry-After",
+      "operation": "submitVerification",
+      "steps": [
+        {
+          "response": {
+            "status": 429,
+            "headers": {},
+            "body": "{\"error\":{\"code\":\"RATE_LIMIT\",\"message\":\"Too many requests. Please try again later.\"}}"
+          }
+        },
+        {
+          "success": true
+        }
+      ],
+      "expect": {
+        "attempts": 2,
+        "waits": [
+          "backoff"
+        ],
+        "outcome": {
+          "result": "success"
+        }
+      }
+    },
+    {
+      "kind": "retry.sequence",
+      "name": "REAUTH_RATE_LIMITED on a GET is raised at once",
+      "operation": "getVerification",
+      "steps": [
+        {
+          "response": {
+            "status": 429,
+            "headers": {},
+            "body": "{\"error\":{\"code\":\"REAUTH_RATE_LIMITED\",\"message\":\"Too many re-checks for this reference verification in 24 hours.\"}}"
+          }
+        }
+      ],
+      "expect": {
+        "attempts": 1,
+        "waits": [],
+        "outcome": {
+          "result": "error",
+          "error_kind": "rate_limit",
+          "status": 429,
+          "code": "REAUTH_RATE_LIMITED",
+          "retry_after": null
+        }
+      }
+    },
+    {
+      "kind": "retry.sequence",
+      "name": "a lower max_attempts stops sooner",
+      "operation": "getVerification",
+      "config": {
+        "max_attempts": 2
+      },
+      "steps": [
+        {
+          "response": {
+            "status": 503,
+            "headers": {},
+            "body": "{\"message\":\"Server Error\"}"
+          }
+        },
+        {
+          "response": {
+            "status": 503,
+            "headers": {},
+            "body": "{\"message\":\"Server Error\"}"
+          }
+        }
+      ],
+      "expect": {
+        "attempts": 2,
+        "waits": [
+          "backoff"
+        ],
+        "outcome": {
+          "result": "error",
+          "error_kind": "server",
+          "status": 503,
+          "code": null
+        }
+      }
+    },
+    {
+      "kind": "retry.sequence",
+      "name": "a higher max_attempts keeps going",
+      "operation": "getVerification",
+      "config": {
+        "max_attempts": 5
+      },
+      "steps": [
+        {
+          "response": {
+            "status": 503,
+            "headers": {},
+            "body": "{\"message\":\"Server Error\"}"
+          }
+        },
+        {
+          "response": {
+            "status": 503,
+            "headers": {},
+            "body": "{\"message\":\"Server Error\"}"
+          }
+        },
+        {
+          "response": {
+            "status": 503,
+            "headers": {},
+            "body": "{\"message\":\"Server Error\"}"
+          }
+        },
+        {
+          "response": {
+            "status": 503,
+            "headers": {},
+            "body": "{\"message\":\"Server Error\"}"
+          }
+        },
+        {
+          "success": true
+        }
+      ],
+      "expect": {
+        "attempts": 5,
+        "waits": [
+          "backoff",
+          "backoff",
+          "backoff",
+          "backoff"
+        ],
+        "outcome": {
+          "result": "success"
+        }
+      }
+    },
+    {
+      "kind": "retry.sequence",
+      "name": "an erasure waits out a 429 with Retry-After",
+      "operation": "erasePersonalData",
+      "steps": [
+        {
+          "response": {
+            "status": 429,
+            "headers": {
+              "Retry-After": "2"
+            },
+            "body": "{\"error\":{\"code\":\"RATE_LIMIT\",\"message\":\"Too many requests. Please try again later.\"}}"
+          }
+        },
+        {
+          "success": true
+        }
+      ],
+      "expect": {
+        "attempts": 2,
+        "waits": [
+          2
+        ],
+        "outcome": {
+          "result": "success"
+        }
+      }
+    },
+    {
+      "kind": "retry.sequence",
+      "name": "an erasure is retried when the request never left",
+      "operation": "erasePersonalData",
+      "steps": [
+        {
+          "transport": "not_sent"
+        },
+        {
+          "success": true
+        }
+      ],
+      "expect": {
+        "attempts": 2,
+        "waits": [
+          "backoff"
+        ],
+        "outcome": {
+          "result": "success"
+        }
+      }
+    },
+    {
+      "kind": "retry.sequence",
+      "name": "a replayed request is signed again and sent once more",
+      "operation": "submitVerification",
+      "config": {
+        "max_attempts": 1
+      },
+      "steps": [
+        {
+          "response": {
+            "status": 401,
+            "headers": {},
+            "body": "{\"error\":{\"code\":\"REPLAYED_REQUEST\",\"message\":\"This signed request was already received and was not processed again. Sign every request, including a retry, with a new X-Timestamp\"}}"
+          }
+        },
+        {
+          "success": true
+        }
+      ],
+      "expect": {
+        "attempts": 2,
+        "waits": [],
+        "outcome": {
+          "result": "success"
+        }
+      }
+    },
+    {
+      "kind": "retry.sequence",
+      "name": "a timestamp out of range is signed again and sent once more",
+      "operation": "getVerification",
+      "config": {
+        "max_attempts": 1
+      },
+      "steps": [
+        {
+          "response": {
+            "status": 401,
+            "headers": {
+              "Date": "Thu, 19 Nov 2026 00:44:39 GMT"
+            },
+            "body": "{\"error\":{\"code\":\"TIMESTAMP_OUT_OF_RANGE\",\"message\":\"X-Timestamp must be the current Unix time in seconds, within 300 seconds of the server clock\"}}"
+          }
+        },
+        {
+          "success": true
+        }
+      ],
+      "expect": {
+        "attempts": 2,
+        "waits": [],
+        "outcome": {
+          "result": "success"
+        }
+      }
+    },
+    {
+      "kind": "retry.sequence",
+      "name": "a second replay is raised, not resent again",
+      "operation": "submitVerification",
+      "config": {
+        "max_attempts": 1
+      },
+      "steps": [
+        {
+          "response": {
+            "status": 401,
+            "headers": {},
+            "body": "{\"error\":{\"code\":\"REPLAYED_REQUEST\",\"message\":\"This signed request was already received and was not processed again. Sign every request, including a retry, with a new X-Timestamp\"}}"
+          }
+        },
+        {
+          "response": {
+            "status": 401,
+            "headers": {},
+            "body": "{\"error\":{\"code\":\"REPLAYED_REQUEST\",\"message\":\"This signed request was already received and was not processed again. Sign every request, including a retry, with a new X-Timestamp\"}}"
+          }
+        }
+      ],
+      "expect": {
+        "attempts": 2,
+        "waits": [],
+        "outcome": {
+          "result": "error",
+          "error_kind": "authentication",
+          "status": 401,
+          "code": "REPLAYED_REQUEST"
+        }
+      }
+    },
+    {
+      "kind": "retry.sequence",
+      "name": "a replayed GET is not resent",
+      "operation": "getVerification",
+      "steps": [
+        {
+          "response": {
+            "status": 401,
+            "headers": {},
+            "body": "{\"error\":{\"code\":\"REPLAYED_REQUEST\",\"message\":\"This signed request was already received and was not processed again. Sign every request, including a retry, with a new X-Timestamp\"}}"
+          }
+        }
+      ],
+      "expect": {
+        "attempts": 1,
+        "waits": [],
+        "outcome": {
+          "result": "error",
+          "error_kind": "authentication",
+          "status": 401,
+          "code": "REPLAYED_REQUEST"
         }
       }
     }

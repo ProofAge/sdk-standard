@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,8 +20,9 @@ HMAC_ARRAYS = ("json", "multipart", "timestamped", "webhook")
 
 
 def vendored_files(root: Path) -> list[str]:
-    """Sorted relative paths of fixtures/*.json and shared/*.md."""
-    paths = [p for p in (root / "fixtures").glob("*.json")] + [p for p in (root / "shared").glob("*.md")]
+    """Sorted relative paths of fixtures/*.json, schemas/*.json and shared/*.md."""
+    paths = ([p for p in (root / "fixtures").glob("*.json")] + [p for p in (root / "schemas").glob("*.json")]
+             + [p for p in (root / "shared").glob("*.md")])
     return sorted(p.relative_to(root).as_posix() for p in paths)
 
 
@@ -80,6 +82,9 @@ def check_schemas(root: Path) -> list[str]:
     if (root / "manifest.json").exists():
         pairs.append(("manifest.json", root / "schemas" / "manifest.schema.json"))
     for rel in vendored_files(root):
+        if rel.startswith("schemas/") and not rel.endswith(".schema.json"):
+            errors.append("%s: schema files are named <fixture>.schema.json" % rel)
+    for rel in vendored_files(root):
         if rel.startswith("fixtures/"):
             pairs.append((rel, root / "schemas" / (Path(rel).stem + ".schema.json")))
     for rel, schema_path in pairs:
@@ -112,18 +117,63 @@ def check_semantics(root: Path) -> list[str]:
     return errors
 
 
+def _repository_files(root: Path) -> list[str]:
+    """The files of the repository: `git ls-files` in a work tree, else every file but caches."""
+    try:
+        result = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True, check=True)
+        listed = [n for n in result.stdout.decode("utf-8").split("\0") if n]
+        if listed and (root / ".git").exists():
+            return sorted(listed)
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    skip = {".git", "__pycache__"}
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*")
+                  if p.is_file() and not any(part in skip for part in p.relative_to(root).parts) and p.suffix != ".pyc")
+
+
+def _schema_kinds(node) -> set:
+    found = set()
+    if isinstance(node, dict):
+        kind = node.get("properties", {}).get("kind") if isinstance(node.get("properties"), dict) else None
+        if isinstance(kind, dict) and "const" in kind:
+            found.add(kind["const"])
+        for value in node.values():
+            found |= _schema_kinds(value)
+    elif isinstance(node, list):
+        for value in node:
+            found |= _schema_kinds(value)
+    return found
+
+
+def check_kinds(root: Path) -> list[str]:
+    """The kinds a fixture's schema allows are exactly the kinds the fixture uses."""
+    errors = []
+    for rel in vendored_files(root):
+        if not rel.startswith("fixtures/"):
+            continue
+        schema_path = root / "schemas" / (Path(rel).stem + ".schema.json")
+        if not schema_path.exists():
+            continue
+        allowed = _schema_kinds(_load(schema_path))
+        used = set(kinds_in(_load(root / rel)))
+        for kind in sorted(allowed - used):
+            errors.append("%s: the schema allows the kind %s but no case uses it" % (rel, kind))
+        for kind in sorted(used - allowed):
+            errors.append("%s: the kind %s is not allowed by the schema" % (rel, kind))
+    return errors
+
+
 def check_hygiene(root: Path) -> list[str]:
     """This repository is public: no internal host, address or webhook `method` key."""
     errors = []
-    skip = {".git", "__pycache__"}
-    for path in sorted(root.rglob("*")):
-        rel = path.relative_to(root)
-        if path.is_dir() or any(part in skip for part in rel.parts) or path.suffix == ".pyc":
+    for name in _repository_files(root):
+        path = root / name
+        if name.startswith("tests/") or name == "scripts/check.py" or not path.is_file():
             continue
-        name = rel.as_posix()
-        if name.startswith("tests/") or name == "scripts/check.py":
-            continue
-        text = path.read_text(encoding="utf-8")
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue   # a binary file holds no host names
         for needle in ("localhost", "127.0.0.1", ".test/", ".xyz"):
             if needle in text:
                 errors.append("%s: contains %r" % (name, needle))
@@ -160,7 +210,7 @@ def main(argv: list[str]) -> int:
     errors = check_schemas(ROOT)
     if not errors:
         errors += check_semantics(ROOT)
-    errors += check_manifest(ROOT) + check_hygiene(ROOT)
+    errors += check_kinds(ROOT) + check_manifest(ROOT) + check_hygiene(ROOT)
     for e in errors:
         print(e)
     if errors:

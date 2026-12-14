@@ -113,9 +113,34 @@ class AuditTest(unittest.TestCase):
         path = make_checkout(self.root, "n", "git@github.com:ProofAge/node-client.git", {
             "README.md": "# x\n\nImplements ProofAge SDK standard v1 (link).\n", "CLAUDE.md": "Implements ProofAge SDK standard v2\n"})
         row = audit.inspect(self.sdk("node"), path, [], MANIFEST, None, None)
-        self.assertEqual(row["standard"], {"readme": "1", "claude_md": "2"})
-        bare = make_checkout(self.root, "p", "git@github.com:ProofAge/php-sdk.git", {"README.md": "nothing\n"})
-        self.assertEqual(audit.inspect(self.sdk("php"), bare, [], MANIFEST, None, None)["standard"], {"readme": None, "claude_md": None})
+        self.assertEqual(row["standard"], {"readme": "1", "agents_md": None, "claude_md": "2", "claude_md_present": True})
+        bare = make_checkout(self.root, "p", "git@github.com:ProofAge/php-sdk.git",
+                             {"README.md": "nothing\n", "AGENTS.md": "Implements ProofAge SDK standard v1\n"})
+        self.assertEqual(audit.inspect(self.sdk("php"), bare, [], MANIFEST, None, None)["standard"],
+                         {"readme": None, "agents_md": "1", "claude_md": None, "claude_md_present": False})
+
+    def current_row(self, **overrides):
+        row = {"checkout": "/x", "spec": {"state": "current"}, "vendored": {"state": "match", "standard": "1"},
+               "weekly": {"state": "active"},
+               "standard": {"readme": "1", "agents_md": "1", "claude_md": None, "claude_md_present": False}}
+        for key, value in overrides.items():
+            row[key] = dict(row[key], **value)
+        return row
+
+    def test_a_row_is_current_only_when_readme_and_agents_md_declare_the_manifest_version(self):
+        self.assertTrue(audit._is_current(self.current_row(), "1"))
+        self.assertFalse(audit._is_current(self.current_row(standard={"agents_md": None}), "1"))
+        self.assertFalse(audit._is_current(self.current_row(standard={"readme": None}), "1"))
+        self.assertFalse(audit._is_current(self.current_row(standard={"agents_md": "2"}), "1"))
+
+    def test_claude_md_counts_only_where_it_exists(self):
+        self.assertTrue(audit._is_current(self.current_row(), "1"))
+        self.assertFalse(audit._is_current(self.current_row(standard={"claude_md_present": True}), "1"))
+        self.assertTrue(audit._is_current(self.current_row(standard={"claude_md_present": True, "claude_md": "1"}), "1"))
+
+    def test_the_declared_version_must_equal_the_vendored_manifests(self):
+        self.assertFalse(audit._is_current(self.current_row(vendored={"standard": "2"}), "1"))
+        self.assertTrue(audit._is_current(self.current_row(vendored={"state": "n/a", "standard": None}), "1"))
 
     def test_vendored_files_match_differ_or_are_missing(self):
         path = make_checkout(self.root, "n", "git@github.com:ProofAge/node-client.git", vendor_files())

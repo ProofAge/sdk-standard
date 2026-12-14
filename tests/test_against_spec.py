@@ -13,8 +13,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SPEC_PATH = os.environ.get("PROOFAGE_OPENAPI_SRC")
 
-# Documented on the public error handling page rather than in openapi.json, plus a code made up on purpose.
-NOT_IN_THE_SPEC = {"INVALID_SIGNATURE", "INVALID_API_KEY", "WORKSPACE_SUSPENDED", "A_CODE_ADDED_LATER"}
+# Documented on the public error handling page rather than in openapi.json (the first five), plus a code made up on purpose.
+NOT_IN_THE_SPEC = {"INVALID_SIGNATURE", "INVALID_API_KEY", "WORKSPACE_SUSPENDED", "REPLAYED_REQUEST", "TIMESTAMP_OUT_OF_RANGE",
+                   "A_CODE_ADDED_LATER"}
 
 
 def load(name):

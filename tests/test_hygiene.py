@@ -51,6 +51,23 @@ class HygieneTest(unittest.TestCase):
             self.assertIn("localhost", joined)
             self.assertIn("method", joined)
 
+    def test_untracked_and_binary_files_are_skipped_in_a_git_checkout(self):
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "fixtures").mkdir()
+            (root / "shared").mkdir()
+            (root / "README.md").write_text("clean\n")
+            (root / "logo.bin").write_bytes(b"\xff\xfe localhost 10.0.0.1")
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "-C", str(root), "add", "README.md", "logo.bin"], check=True)
+            (root / "scratch.txt").write_text("localhost 10.0.0.1\n")   # untracked: not part of the repository
+            self.assertEqual(check.check_hygiene(root), [])
+            (root / "NOTES.md").write_text("localhost\n")
+            subprocess.run(["git", "-C", str(root), "add", "NOTES.md"], check=True)
+            self.assertTrue(any("NOTES.md" in e for e in check.check_hygiene(root)))
+
     def test_no_webhook_payload_has_a_method_key(self):
         for name in ("webhook-vectors.json", "hmac-vectors.json"):
             data = json.loads((REPO / "fixtures" / name).read_text(encoding="utf-8"))
@@ -94,7 +111,9 @@ class HygieneTest(unittest.TestCase):
     def test_standard_carries_the_rules_the_spec_was_corrected_to(self):
         text = (REPO / "STANDARD.md").read_text(encoding="utf-8")
         for needle in ("REPLAYED_REQUEST", "TIMESTAMP_OUT_OF_RANGE", "`..`", "instead of encoding", "does not count as an attempt",
-                       "`README.md` and `AGENTS.md`", "`CLAUDE.md`", "Idempotency-Key"):
+                       "`README.md` and `AGENTS.md`", "`CLAUDE.md`", "Idempotency-Key",
+                       "MUST be read as `status.updated`", "x.unknown-kind", "git ls-remote --tags", "percent-decoded",
+                       "REAUTH_RATE_LIMITED", "n + 1.1", "schemas/manifest.schema.json"):
             self.assertIn(needle, text)
 
 

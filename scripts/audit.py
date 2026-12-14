@@ -117,7 +117,7 @@ def inspect(sdk: dict, checkout, stale: list, manifest: dict, live_spec_sha256, 
     row = {"sdk": sdk["name"], "checkout": str(checkout) if checkout else None,
            "stale_checkouts": [str(p) for p in stale],
            "spec": {"bundled_sha256": None, "live_sha256": live_spec_sha256, "state": "n/a" if wrapper else "missing"},
-           "standard": {"readme": None, "claude_md": None},
+           "standard": {"readme": None, "agents_md": None, "claude_md": None, "claude_md_present": False},
            "vendored": {"root": None, "standard": None, "state": "n/a" if wrapper else "missing", "differing": []},
            "weekly": {"workflow": None, "state": "missing"}}
     if wrapper:
@@ -125,7 +125,8 @@ def inspect(sdk: dict, checkout, stale: list, manifest: dict, live_spec_sha256, 
         row["requires_php_sdk"] = None
     if checkout is None:
         return row
-    row["standard"] = {"readme": _declared(checkout / "README.md"), "claude_md": _declared(checkout / "CLAUDE.md")}
+    row["standard"] = {"readme": _declared(checkout / "README.md"), "agents_md": _declared(checkout / "AGENTS.md"),
+                       "claude_md": _declared(checkout / "CLAUDE.md"), "claude_md_present": (checkout / "CLAUDE.md").is_file()}
     row["weekly"] = _weekly(checkout, workflow_states)
     if wrapper:
         try:
@@ -167,18 +168,27 @@ def _workflow_states(remote: str):
 
 
 def _is_current(row: dict, standard: str) -> bool:
+    """Fully current: spec, vendored files and weekly job are in order, and README.md and AGENTS.md
+    (CLAUDE.md only where it exists) declare the manifest's standard version, which is also the vendored one."""
+    declared = row["standard"]
+    if declared["readme"] != standard or declared["agents_md"] != standard:
+        return False
+    if declared["claude_md_present"] and declared["claude_md"] != standard:
+        return False
+    vendored = row["vendored"]
+    if vendored["state"] == "match" and vendored["standard"] != declared["readme"]:
+        return False
     return (row["checkout"] is not None
             and row["spec"]["state"] in ("current", "n/a")
-            and row["vendored"]["state"] in ("match", "n/a")
-            and row["weekly"]["state"] == "active"
-            and row["standard"]["readme"] == standard)
+            and vendored["state"] in ("match", "n/a")
+            and row["weekly"]["state"] == "active")
 
 
 def _table(rows: list) -> str:
     header = ["sdk", "checkout", "spec", "declares", "vendored", "weekly"]
     lines = []
     for r in rows:
-        declared = r["standard"]["readme"] or r["standard"]["claude_md"] or "-"
+        declared = r["standard"]["readme"] or r["standard"]["agents_md"] or r["standard"]["claude_md"] or "-"
         extra = "  (requires php-sdk %s)" % r["requires_php_sdk"] if r.get("requires_php_sdk") else ""
         lines.append([r["sdk"], r["checkout"] or "-", r["spec"]["state"], "v" + declared if declared != "-" else "-",
                       r["vendored"]["state"] + (" (%s)" % ", ".join(r["vendored"]["differing"]) if r["vendored"]["differing"] else ""),

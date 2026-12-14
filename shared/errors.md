@@ -6,9 +6,9 @@
 | permission | 403 | error code |
 | not found | 404 | error code |
 | conflict | 409 | error code |
-| validation | 422 | field errors |
-| rate limit | 429 | the wait from `Retry-After`, in seconds, or nothing when the API sent none |
-| server | 5xx | status |
+| validation | 422 | field errors, and the error code when the body has one |
+| rate limit | 429 | the wait from `Retry-After`, in seconds, or nothing when the API sent none; the error code when the body has one |
+| server | 5xx | status, and the error code when the body has one |
 | network / timeout | no HTTP response | the underlying error as its cause |
 | webhook verification | rejected webhook | reason code |
 

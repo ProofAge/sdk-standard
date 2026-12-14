@@ -30,7 +30,7 @@
       ]
     },
     "fixtures/retry.json": {
-      "sha256": "b84e78d5ac44b6401943ea663a57130c0f8ffca3089699317c7a6b1bba670f50",
+      "sha256": "a38f975bfa2c68f16288ba80b6bf07f3855950d0bb70b4b79cc784ed55be493b",
       "kinds": [
         "retry.sequence"
       ]
@@ -42,8 +42,29 @@
         "webhook.verify"
       ]
     },
+    "schemas/errors.schema.json": {
+      "sha256": "07efe40563d7feb78733290a284228078cec219d4e00d76aaf3e6df992ef1068"
+    },
+    "schemas/hmac-vectors.schema.json": {
+      "sha256": "e84caf86400853ae7f02ac43df161ac28146ca547451e981ae192ae810af417b"
+    },
+    "schemas/manifest.schema.json": {
+      "sha256": "d6efe3776c22d37cb96545ab3c105b8097c88f2d5eef8dca16cd1b74a9f2cf96"
+    },
+    "schemas/pagination.schema.json": {
+      "sha256": "ab37c099270219ade60d6d180668b70f64dace7e294dd9ca7e4cd54314ae10ed"
+    },
+    "schemas/path-encoding.schema.json": {
+      "sha256": "cb9b76a030086fe294d39c84e043f3b85352145fcd04b26501e226d15f8c0d16"
+    },
+    "schemas/retry.schema.json": {
+      "sha256": "54e1e645a748b55e8d789150bf13f1455fc2cd17b6d8d27f6f294af02698d98a"
+    },
+    "schemas/webhook-vectors.schema.json": {
+      "sha256": "dff70a8a63c4ad7d33f07ba5d4716c45bf40891829e3bd7e35996f2435302f93"
+    },
     "shared/errors.md": {
-      "sha256": "1064286fbd1c0c329d5360db89b30e8cbb9b08604553e2d10852f2ed2c376077"
+      "sha256": "ace20f6980119d78eeffb08f3c014570e9701a7bd4573032146d7bbde70b6e00"
     },
     "shared/webhooks.md": {
       "sha256": "843d1fdfd19040f69307601f575b50dde626ad4ffffe00ba3072c0becc7435d4"

@@ -10,14 +10,14 @@ This is standard v1. It is a draft until the tag `v1` exists.
 STANDARD.md        the rules (MUST, SHOULD) and the fixture contracts
 fixtures/          hmac-vectors.json  webhook-vectors.json  errors.json
                    retry.json  pagination.json  path-encoding.json
-schemas/           one JSON Schema per fixture file, and one for manifest.json
+schemas/           one JSON Schema per fixture file, and one for manifest.json (vendored too)
 shared/            webhooks.md  errors.md: paragraphs each SDK's AGENTS.md copies verbatim
 manifest.json      the standard's version, and the sha256 and kinds of each vendored file
 scripts/           check.py  sign.py  audit.py
 tests/             the repository's own tests
 ```
 
-The vendored files are `fixtures/*.json`, `shared/*.md` and `manifest.json`. All are UTF-8 with LF line endings, and `.gitattributes` keeps git from rewriting them: the manifest records the hash of the bytes.
+The vendored files are `fixtures/*.json`, `schemas/*.json`, `shared/*.md` and `manifest.json`. All are UTF-8 with LF line endings, and `.gitattributes` keeps git from rewriting them: the manifest records the hash of the bytes.
 
 ## Check this repository
 
