@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -111,6 +112,38 @@ def check_semantics(root: Path) -> list[str]:
     return errors
 
 
+def check_hygiene(root: Path) -> list[str]:
+    """This repository is public: no internal host, address or webhook `method` key."""
+    errors = []
+    skip = {".git", "__pycache__"}
+    for path in sorted(root.rglob("*")):
+        rel = path.relative_to(root)
+        if path.is_dir() or any(part in skip for part in rel.parts) or path.suffix == ".pyc":
+            continue
+        name = rel.as_posix()
+        if name.startswith("tests/") or name == "scripts/check.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        for needle in ("localhost", "127.0.0.1", ".test/", ".xyz"):
+            if needle in text:
+                errors.append("%s: contains %r" % (name, needle))
+        for address in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", text):
+            errors.append("%s: contains the address %s" % (name, address))
+        for host in sorted(set(re.findall(r"(?:[A-Za-z0-9-]+\.)*proofage\.net", text))):
+            if host not in ("api.proofage.net", "docs.proofage.net"):
+                errors.append("%s: names the host %s (only api. and docs. may appear)" % (name, host))
+    for rel in vendored_files(root):
+        if rel != "fixtures/webhook-vectors.json" and rel != "fixtures/hmac-vectors.json":
+            continue
+        data = _load(root / rel)
+        for case in data.get("cases", []) + data.get("webhook", []):
+            for raw in (case.get("body"), case.get("payload")):
+                value = json.loads(raw) if isinstance(raw, str) and raw else raw
+                if isinstance(value, dict) and "method" in value:
+                    errors.append("%s: %r has a webhook payload with a method key" % (rel, case.get("name")))
+    return errors
+
+
 def count_cases(root: Path) -> int:
     total = 0
     for rel in vendored_files(root):
@@ -127,7 +160,7 @@ def main(argv: list[str]) -> int:
     errors = check_schemas(ROOT)
     if not errors:
         errors += check_semantics(ROOT)
-    errors += check_manifest(ROOT)
+    errors += check_manifest(ROOT) + check_hygiene(ROOT)
     for e in errors:
         print(e)
     if errors:

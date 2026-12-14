@@ -41,6 +41,12 @@
         "webhook.sign",
         "webhook.verify"
       ]
+    },
+    "shared/errors.md": {
+      "sha256": "1064286fbd1c0c329d5360db89b30e8cbb9b08604553e2d10852f2ed2c376077"
+    },
+    "shared/webhooks.md": {
+      "sha256": "843d1fdfd19040f69307601f575b50dde626ad4ffffe00ba3072c0becc7435d4"
     }
   }
 }
