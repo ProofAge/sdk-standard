@@ -17,6 +17,12 @@
         "hmac.webhook"
       ]
     },
+    "fixtures/retry.json": {
+      "sha256": "b84e78d5ac44b6401943ea663a57130c0f8ffca3089699317c7a6b1bba670f50",
+      "kinds": [
+        "retry.sequence"
+      ]
+    },
     "fixtures/webhook-vectors.json": {
       "sha256": "0cef1b2b290d92e07a74ec06b2b30ee5ddba1857b685bb869200e38dc8928e5a",
       "kinds": [

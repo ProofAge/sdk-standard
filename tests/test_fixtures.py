@@ -266,3 +266,121 @@ class ErrorsTest(unittest.TestCase):
         text = (REPO / "fixtures" / "errors.json").read_text()
         self.assertNotIn("REPLAYED_REQUEST", text)
         self.assertNotIn("TIMESTAMP_OUT_OF_RANGE", text)
+
+
+import copy  # noqa: E402
+
+import _semantics as sem  # noqa: E402
+
+
+class RetryTest(unittest.TestCase):
+    def setUp(self):
+        self.data = load("retry.json")
+        self.cases = {c["name"]: c for c in self.data["cases"]}
+
+    def mutated(self, name, fn):
+        data = copy.deepcopy(self.data)
+        for case in data["cases"]:
+            if case["name"] == name:
+                fn(case)
+        return sem.check_retry(data)
+
+    def test_the_fixture_as_written_is_consistent(self):
+        self.assertEqual(sem.check_retry(self.data), [])
+        self.assertEqual(len(self.data["cases"]), 29)
+        self.assertEqual(self.data["defaults"], {"max_attempts": 3, "retry_after_cap": 60})
+
+    def test_r1_waits_are_one_fewer_than_attempts(self):
+        errors = self.mutated("GET is retried after a 5xx", lambda c: c["expect"]["waits"].append("backoff"))
+        self.assertTrue(any(e.startswith("R1") or "R1:" in e for e in errors), errors)
+
+    def test_r2_steps_match_attempts_and_stay_within_max(self):
+        errors = self.mutated("GET is retried after a 5xx", lambda c: c["steps"].append({"success": True}))
+        self.assertTrue(any("R2:" in e for e in errors), errors)
+        errors = self.mutated("GET is retried after a 5xx", lambda c: c.update(config={"max_attempts": 1}))
+        self.assertTrue(any("R2:" in e for e in errors), errors)
+
+    def test_r3_a_wait_follows_its_step(self):
+        errors = self.mutated("GET waits out Retry-After", lambda c: c["expect"]["waits"].__setitem__(0, "backoff"))
+        self.assertTrue(any("R3:" in e for e in errors), errors)
+        errors = self.mutated("GET is retried after a 5xx", lambda c: c["expect"]["waits"].__setitem__(0, 2))
+        self.assertTrue(any("R3:" in e for e in errors), errors)
+        errors = self.mutated("Retry-After equal to the cap is waited out", lambda c: c["expect"]["waits"].__setitem__(0, 61))
+        self.assertTrue(any("R3:" in e for e in errors), errors)
+
+    def test_r4_the_outcome_follows_the_last_step(self):
+        errors = self.mutated("GET is retried after a 5xx", lambda c: c["expect"].update(outcome={"result": "error", "error_kind": "server", "status": 503, "code": None}))
+        self.assertTrue(any("R4:" in e for e in errors), errors)
+        errors = self.mutated("GET gives up after the last attempt", lambda c: c["expect"]["outcome"].update(status=500))
+        self.assertTrue(any("R4:" in e for e in errors), errors)
+
+    def test_r5_the_error_kind_code_and_retry_after_are_derived(self):
+        errors = self.mutated("a 404 is not retried", lambda c: c["expect"]["outcome"].update(error_kind="server"))
+        self.assertTrue(any("R5:" in e for e in errors), errors)
+        errors = self.mutated("a 404 is not retried", lambda c: c["expect"]["outcome"].update(code="X"))
+        self.assertTrue(any("R5:" in e for e in errors), errors)
+        errors = self.mutated("a 429 on every attempt ends as the rate-limit error", lambda c: c["expect"]["outcome"].pop("retry_after"))
+        self.assertTrue(any("R5:" in e for e in errors), errors)
+
+    def test_r6_no_resend_codes_and_whole_second_retry_after(self):
+        text = (REPO / "fixtures" / "retry.json").read_text()
+        self.assertNotIn("REPLAYED_REQUEST", text)
+        self.assertNotIn("TIMESTAMP_OUT_OF_RANGE", text)
+        errors = self.mutated("GET is retried after a 5xx", lambda c: c["steps"][0]["response"].update(body='{"error":{"code":"REPLAYED_REQUEST","message":"x"}}'))
+        self.assertTrue(any("R6:" in e for e in errors), errors)
+        errors = self.mutated("GET is retried after a 5xx", lambda c: c["steps"][0]["response"]["headers"].update({"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}))
+        self.assertTrue(any("R6:" in e for e in errors), errors)
+
+    def test_r7_operation_exists_and_key_only_on_keyed_operations(self):
+        errors = self.mutated("GET is retried after a 5xx", lambda c: c.update(operation="nope"))
+        self.assertTrue(any("R7:" in e for e in errors), errors)
+        errors = self.mutated("GET is retried after a 5xx", lambda c: c.update(idempotency_key="k"))
+        self.assertTrue(any("R7:" in e for e in errors), errors)
+
+    def test_each_rule_of_the_standard_has_a_case(self):
+        n = self.cases
+        def outcome(name): return n[name]["expect"]["outcome"]
+        def attempts(name): return n[name]["expect"]["attempts"]
+        self.assertEqual(attempts("GET is retried after a 5xx"), 2)
+        self.assertEqual(attempts("GET is retried after a 408"), 2)
+        self.assertEqual(n["GET waits out Retry-After"]["expect"]["waits"], [2])
+        self.assertEqual(attempts("GET is retried after a transport failure"), 2)
+        self.assertEqual(attempts("POST without a key is not retried after a 5xx"), 1)
+        self.assertEqual(attempts("POST without a key is not retried after a request that may have arrived"), 1)
+        self.assertEqual(attempts("POST is retried when the request never left"), 2)
+        self.assertEqual(n["POST waits out a 429 with Retry-After"]["expect"]["waits"], [3])
+        self.assertEqual(attempts("a keyed create is retried after a 5xx with the same key"), 2)
+        self.assertEqual(attempts("a keyed create is retried after a request that may have arrived"), 2)
+        self.assertEqual(n["a key still in progress waits its Retry-After"]["expect"]["waits"], [1])
+        self.assertEqual(attempts("DELETE is not retried after a 5xx"), 1)
+        self.assertEqual(attempts("an erasure that is still processing is not retried"), 1)
+        self.assertEqual(attempts("a failed erasure is not retried"), 1)
+        self.assertEqual(attempts("an erasure that may have arrived is not retried"), 1)
+        self.assertEqual(n["Retry-After equal to the cap is waited out"]["expect"]["waits"], [60])
+        self.assertEqual(attempts("Retry-After above the cap is raised at once"), 1)
+        self.assertEqual(n["a lower cap raises sooner"]["config"], {"retry_after_cap": 5})
+        self.assertEqual(n["a higher cap waits longer"]["config"], {"retry_after_cap": 120})
+        self.assertEqual(outcome("REAUTH_RATE_LIMITED is raised at once")["code"], "REAUTH_RATE_LIMITED")
+        self.assertEqual(n["the caller's key is sent on every attempt"]["idempotency_key"], "order-7781")
+
+    def test_operation_methods_and_paths_are_the_public_ones(self):
+        u = "0192a3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b"
+        s = "0199c4b2-7d1e-7a3f-9c0e-5b6a7c8d9e0f"
+        got = {k: (v["method"], v["path"], v["keyed"], v["success"]["status"]) for k, v in self.data["operations"].items()}
+        self.assertEqual(got, {
+            "getVerification": ("GET", "/v1/verifications/" + u, False, 200),
+            "createVerification": ("POST", "/v1/verifications", True, 201),
+            "submitVerification": ("POST", "/v1/verifications/" + u + "/submit", False, 200),
+            "deleteWebhookSubscription": ("DELETE", "/v1/webhook-subscriptions/" + s, False, 204),
+            "erasePersonalData": ("DELETE", "/v1/verifications/" + u + "/personal-data", False, 200),
+        })
+
+    def test_error_responses_repeat_the_ones_in_errors_json(self):
+        errors = {c["name"]: c["response"] for c in load("errors.json")["cases"] if c["kind"] == "error.response"}
+        for case in self.data["cases"]:
+            for step in case["steps"]:
+                if "response" in step and step["response"]["body"].startswith('{"error"'):
+                    code, _ = ref.parse_error_body(step["response"]["body"])
+                    known = [r for r in errors.values() if ref.parse_error_body(r["body"])[0] == code]
+                    if known:
+                        self.assertEqual(step["response"]["body"], known[0]["body"], case["name"])

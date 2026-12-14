@@ -121,8 +121,79 @@ def check_errors(data: dict) -> list[str]:
     return errors
 
 
+def _header(headers: dict, name: str):
+    for key, value in headers.items():
+        if key.lower() == name.lower():
+            return value
+    return None
+
+
+def check_retry(data: dict) -> list[str]:
+    """Rules R1 to R7 of the retry fixture; see STANDARD.md."""
+    errors: list[str] = []
+    defaults = data["defaults"]
+    names = set()
+    for case in data["cases"]:
+        where = "retry.json %r" % case["name"]
+        if case["name"] in names:
+            errors.append("%s: duplicate name" % where)
+        names.add(case["name"])
+        steps, expect = case["steps"], case["expect"]
+        config = dict(defaults, **case.get("config", {}))
+        operation = data["operations"].get(case["operation"])
+        if operation is None:
+            errors.append("%s: R7: operation %r is not in operations" % (where, case["operation"]))
+        elif "idempotency_key" in case and not operation["keyed"]:
+            errors.append("%s: R7: idempotency_key on an operation that is not keyed" % where)
+        attempts, waits = expect["attempts"], expect["waits"]
+        if len(waits) != attempts - 1:
+            errors.append("%s: R1: %d waits for %d attempts" % (where, len(waits), attempts))
+        if len(steps) != attempts or attempts > config["max_attempts"]:
+            errors.append("%s: R2: %d steps, %d attempts, at most %d allowed" % (where, len(steps), attempts, config["max_attempts"]))
+        for i, step in enumerate(steps):
+            response = step.get("response")
+            retry_after = _header(response["headers"], "Retry-After") if response else None
+            if retry_after is not None and (not retry_after.isdigit() or int(retry_after) < 1):
+                errors.append("%s: R6: Retry-After %r is not a whole number of seconds, at least 1" % (where, retry_after))
+            if response and any(c in response["body"] for c in ("REPLAYED_REQUEST", "TIMESTAMP_OUT_OF_RANGE")):
+                errors.append("%s: R6: a body names a code several SDKs resend after" % where)
+            if i < len(waits):
+                honoured = response and response["status"] in (429, 409) and retry_after is not None
+                if honoured:
+                    wanted = int(retry_after) if retry_after.isdigit() else None
+                    if waits[i] != wanted or (wanted is not None and wanted > config["retry_after_cap"]):
+                        errors.append("%s: R3: wait %d is %r, expected the Retry-After %r within the cap %d" % (where, i, waits[i], retry_after, config["retry_after_cap"]))
+                elif waits[i] != "backoff":
+                    errors.append("%s: R3: wait %d is %r, expected \"backoff\"" % (where, i, waits[i]))
+            elif i < len(steps) - 1:
+                errors.append("%s: R3: step %d is followed by another step but has no wait" % (where, i))
+        last = steps[-1]
+        outcome = expect["outcome"]
+        if ("success" in last) != (outcome["result"] == "success"):
+            errors.append("%s: R4: the outcome does not follow the last step" % where)
+        elif outcome["result"] == "error":
+            if "transport" in last:
+                if outcome["error_kind"] != "network" or outcome["status"] is not None:
+                    errors.append("%s: R4: a transport failure ends as network with a null status" % where)
+            else:
+                response = last["response"]
+                if outcome["status"] != response["status"]:
+                    errors.append("%s: R4: outcome status %r is not the last status %d" % (where, outcome["status"], response["status"]))
+                if outcome["error_kind"] != ref.error_kind_for_status(response["status"]):
+                    errors.append("%s: R5: error_kind %s does not follow status %d" % (where, outcome["error_kind"], response["status"]))
+                code, _ = ref.parse_error_body(response["body"])
+                if outcome["code"] != code:
+                    errors.append("%s: R5: code %r, the body says %r" % (where, outcome["code"], code))
+                header = _header(response["headers"], "Retry-After")
+                if outcome["error_kind"] == "rate_limit":
+                    if "retry_after" not in outcome or outcome["retry_after"] != (int(header) if header else None):
+                        errors.append("%s: R5: a rate_limit outcome states the Retry-After header or null" % where)
+    return errors
+
+
 CHECKS: dict[str, Callable[[dict], list[str]]] = {
     "hmac-vectors.json": check_hmac_vectors,
     "webhook-vectors.json": check_webhook_vectors,
     "errors.json": check_errors,
+    "retry.json": check_retry,
 }
