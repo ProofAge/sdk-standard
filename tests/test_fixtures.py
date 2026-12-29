@@ -120,7 +120,7 @@ class WebhookVectorsTest(unittest.TestCase):
     def test_header(self):
         self.assertEqual((self.data["version"], self.data["secret"], self.data["api_key"], self.data["tolerance"]),
                          (1, "vector-secret-2026", "vector-api-key-2026", 300))
-        self.assertEqual((len(self.verify), len(self.sign)), (27, 3))
+        self.assertEqual((len(self.verify), len(self.sign)), (28, 3))
 
     def test_every_verify_case_has_the_verdict_the_reference_verifier_gives(self):
         for case in self.verify:

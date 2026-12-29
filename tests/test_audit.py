@@ -145,7 +145,7 @@ class AuditTest(unittest.TestCase):
     def test_vendored_files_match_differ_or_are_missing(self):
         path = make_checkout(self.root, "n", "git@github.com:ProofAge/node-client.git", vendor_files())
         row = audit.inspect(self.sdk("node"), path, [], MANIFEST, None, None)
-        self.assertEqual(row["vendored"], {"root": "vendor/sdk-standard", "standard": "1", "state": "match", "differing": []})
+        self.assertEqual(row["vendored"], {"root": "vendor/sdk-standard", "standard": "2", "state": "match", "differing": []})
         (path / "vendor/sdk-standard/fixtures/retry.json").write_bytes(b"{}\n")
         row = audit.inspect(self.sdk("node"), path, [], MANIFEST, None, None)
         self.assertEqual(row["vendored"]["state"], "differs")

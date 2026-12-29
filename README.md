@@ -4,7 +4,7 @@ How the ProofAge server SDKs (Node, PHP, Python, Go, Ruby) behave, and the fixtu
 
 The SDKs are clients for [ProofAge](https://proofage.net) identity and age verification. Their docs and the API reference are at [docs.proofage.net](https://docs.proofage.net/integration/sdks).
 
-This is standard v1. It is a draft until the tag `v1` exists.
+This is standard v2. It is a draft until the tag `v2` exists; `v1` is released.
 
 ## Layout
 
@@ -56,7 +56,7 @@ It finds each SDK checkout by its git remote, not by its folder name, and report
 
 ## Changing the standard
 
-A rule change comes with fixtures. It lands here first, then in each SDK. Until the tag `v1` exists anything may change; after it only a new version may change what a case means.
+A rule change comes with fixtures. It lands here first, then in each SDK. Until the tag of a version exists anything in that version may change; after it only a new version may change what a case means.
 
 ## Adding an SDK
 

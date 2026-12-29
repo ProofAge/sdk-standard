@@ -1,4 +1,4 @@
-# ProofAge server SDK standard, v1
+# ProofAge server SDK standard, v2
 
 This is how every ProofAge server SDK behaves. It is a public statement for integrators, maintainers and agents, and it comes with machine-readable fixtures (section 9) that each SDK runs in its own tests.
 
@@ -12,7 +12,7 @@ The standard applies to every ProofAge server SDK: Node, PHP, Python, Go and Rub
 
 ## 2. Open types (MUST)
 
-- An unknown status, reason code, event or error code never throws while a response or a webhook is read. It stays available as a plain string.
+- An unknown status, reason code, reason outcome, scope, event or error code never throws while a response or a webhook is read. It stays available as a plain string.
 - Where the language's enum is closed (PHP's backed enums), the SDK reads with `tryFrom()` and documents that `null` means "a value this SDK version does not know", to be handled, not asserted.
 
 ## 3. Reasons and statuses (MUST)
@@ -20,8 +20,8 @@ The standard applies to every ProofAge server SDK: Node, PHP, Python, Go and Rub
 The facts come from the `x-proofage` extension of `https://docs.proofage.net/openapi.json`. The SDK bundles that spec, and its reason and status types are generated from the bundled copy into one committed, generated file that is never edited by hand.
 
 - A reason type with every code from `x-proofage.reasons`.
-- Per reason: its `outcome` (`declined` or `resubmission`) and its `scope`. Looking a reason up by string returns null, or the language's equivalent, for an unknown code.
-- `reason` is nullable on every status, including a `resubmission_requested` that has no reason.
+- Per reason: its `outcome` (`declined`, `resubmission` or `review`) and its `scope`. Looking a reason up by string returns null, or the language's equivalent, for an unknown code. An SDK MUST NOT fail on an outcome it does not know.
+- `reason` is nullable on every status, including a `resubmission_requested` that has no reason. It can be set on `review`, as well as on `declined` and `resubmission_requested`.
 - A status type with every value from `x-proofage.statuses`, and the helpers `isFinal` (from `final`), `isApproved` and `needsResubmission`.
 - The list filter and the webhook subscription offer the `filterable` and `subscribable` values as typed constants, and pass any other string through unchanged. The SDK never validates them against its own list: the API is the judge, and a status added later works without an SDK release.
 - Names follow the language (`isFinal`, `is_final`, `IsFinal`, `final?`).
@@ -80,7 +80,7 @@ MUST:
 
 - `AGENTS.md` ships with the package and is the response contract integrators read.
 - A `check-release` script refuses a version that is already taken in the package registry.
-- `README.md` and `AGENTS.md` declare the standard version, and `CLAUDE.md` too where the repository has one: "Implements ProofAge SDK standard v1", with a link to this repository at that tag.
+- `README.md` and `AGENTS.md` declare the standard version, and `CLAUDE.md` too where the repository has one: "Implements ProofAge SDK standard v2", with a link to this repository at that tag.
 
 SHOULD:
 
@@ -110,7 +110,7 @@ Rules for every file:
 - The fixture secret is `vector-secret-2026`, the API key `vector-api-key-2026`, the clock `1795049078` (2026-11-19T00:44:38Z) and the verification id `0192a3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b`.
 - `error_kind` is one of a closed list: `bad_request` (400), `authentication` (401), `payment_required` (402), `permission` (403), `not_found` (404), `conflict` (409), `validation` (422), `rate_limit` (429), `server` (5xx), `network` (no HTTP response), `webhook_verification`, and `base` (any other non-2xx status: the SDK's base error and no narrower kind).
 
-Kinds in v1, eleven in all. The list is closed for a version of the standard.
+Kinds in v2, eleven in all. The list is closed for a version of the standard.
 
 | File | Kinds |
 | --- | --- |
@@ -261,7 +261,7 @@ The runner makes the call against a fake transport. Either one request was sent,
   - every case passes (see the dispatch rules below);
   - `AGENTS.md` contains the text of each shared file, without its final newline, as one unbroken run of characters.
 - A weekly scheduled job compares the bundled spec and the vendored manifest with the live ones. The live reference for the standard is the highest tag of the form `v<N>`, compared as a number (`v10` is newer than `v9`), found with `git ls-remote --tags https://github.com/ProofAge/sdk-standard`, never `main`, which may hold drafts that are not released. The job fetches `https://raw.githubusercontent.com/ProofAge/sdk-standard/v<N>/manifest.json` and fails when it differs from the vendored one. While no `v<N>` tag exists there is nothing to compare: the job skips with a clear message (for example "no released standard tag yet") and does not fail.
-- `README.md`, `AGENTS.md` and, where it exists, `CLAUDE.md` say "Implements ProofAge SDK standard v1" with a link to this repository at that tag. Each declared version equals the `standard` of the vendored manifest.
+- `README.md`, `AGENTS.md` and, where it exists, `CLAUDE.md` say "Implements ProofAge SDK standard v2" with a link to this repository at that tag. Each declared version equals the `standard` of the vendored manifest.
 
 ### Dispatch (MUST)
 
@@ -271,3 +271,5 @@ The runner makes the call against a fake transport. Either one request was sent,
 ## 11. Versions
 
 The standard is versioned by git tag (`v1`, `v2`, …), independently of the API. Within a version no kind is added and no case changes meaning. A new kind, or a changed rule, is a new version.
+
+- **v2.** A reason can have the outcome `review`, and `reason` can be set on a `review`. A new webhook case, "review with a reason and expected details". No new kind.
