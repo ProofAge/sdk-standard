@@ -33,7 +33,8 @@ class HygieneTest(unittest.TestCase):
                 self.assertNotIn(needle, text, rel)
             self.assertIsNone(re.search(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", text), rel)
             for host in re.findall(r"(?:[A-Za-z0-9-]+\.)*proofage\.net", text):
-                self.assertIn(host, ("api.proofage.net", "docs.proofage.net"), rel)
+                allowed = ("api.proofage.net", "docs.proofage.net") + (("proofage.net",) if rel == "README.md" else ())
+                self.assertIn(host, allowed, rel)
 
     def test_the_hygiene_check_catches_what_it_should(self):
         import tempfile
@@ -42,11 +43,15 @@ class HygieneTest(unittest.TestCase):
             (root / "fixtures").mkdir()
             (root / "shared").mkdir()
             (root / "STANDARD.md").write_text("see https://idv.proofage.net and 10.0.0.1 and localhost\n")
+            (root / "README.md").write_text("[ProofAge](https://proofage.net)\n")
+            (root / "shared" / "x.md").write_text("[ProofAge](https://proofage.net)\n")
             (root / "fixtures" / "webhook-vectors.json").write_text(json.dumps({"cases": [
                 {"kind": "webhook.verify", "body": json.dumps({"method": "x"})}]}))
             errors = check.check_hygiene(root)
             joined = "\n".join(errors)
             self.assertIn("idv.proofage.net", joined)
+            self.assertIn("shared/x.md: names the host proofage.net", joined)
+            self.assertNotIn("README.md", joined)
             self.assertIn("10.0.0.1", joined)
             self.assertIn("localhost", joined)
             self.assertIn("method", joined)

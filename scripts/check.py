@@ -180,6 +180,8 @@ def check_hygiene(root: Path) -> list[str]:
         for address in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", text):
             errors.append("%s: contains the address %s" % (name, address))
         for host in sorted(set(re.findall(r"(?:[A-Za-z0-9-]+\.)*proofage\.net", text))):
+            if host == "proofage.net" and name == "README.md":
+                continue   # the README links the product's own site
             if host not in ("api.proofage.net", "docs.proofage.net"):
                 errors.append("%s: names the host %s (only api. and docs. may appear)" % (name, host))
     for rel in vendored_files(root):
