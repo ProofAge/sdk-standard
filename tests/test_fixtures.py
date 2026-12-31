@@ -108,6 +108,10 @@ def parse_strict(text):
     return value, problems
 
 
+RE_SERIALISED = "re-serialised body is refused"
+DUPLICATED_KEY = "a duplicated key added after signing is refused"
+
+
 class WebhookVectorsTest(unittest.TestCase):
     def setUp(self):
         self.data = load("webhook-vectors.json")
@@ -120,14 +124,12 @@ class WebhookVectorsTest(unittest.TestCase):
     def test_header(self):
         self.assertEqual((self.data["version"], self.data["secret"], self.data["api_key"], self.data["tolerance"]),
                          (1, "vector-secret-2026", "vector-api-key-2026", 300))
-        self.assertEqual((len(self.verify), len(self.sign)), (28, 3))
+        self.assertEqual((len(self.verify), len(self.sign)), (29, 3))
 
     def test_every_verify_case_has_the_verdict_the_reference_verifier_gives(self):
         for case in self.verify:
             valid = self.failures(case) == set()
             self.assertEqual(case["expect"]["valid"], valid, case["name"])
-            if valid:
-                self.assertEqual(case["expect"]["via"], ref.webhook_via(case, self.data["secret"]), case["name"])
 
     def test_every_invalid_case_fails_exactly_one_check(self):
         for case in self.verify:
@@ -149,8 +151,8 @@ class WebhookVectorsTest(unittest.TestCase):
             }
             self.assertEqual(case["expect"]["event"], expected, case["name"])
 
-    def test_fallback_bodies_use_portable_json(self):
-        bodies = [c["body"] for c in self.verify] + [json.dumps(c["payload"]) for c in self.sign]
+    def test_bodies_use_portable_json(self):
+        bodies = [c["body"] for c in self.verify if c["name"] != DUPLICATED_KEY] + [json.dumps(c["payload"]) for c in self.sign]
         for body in bodies:
             value, problems = parse_strict(body)
             self.assertEqual(problems, [], body)
@@ -171,11 +173,17 @@ class WebhookVectorsTest(unittest.TestCase):
                     self.assertNotIn(ch, "  ")
                     self.assertLessEqual(ord(ch), 0xFFFF)
 
-    def test_canonical_case_really_differs_from_its_body(self):
-        canonical_cases = [c for c in self.verify if c["expect"].get("via") == "canonical"]
-        self.assertTrue(canonical_cases)
-        for case in canonical_cases:
-            self.assertNotEqual(ref.canonical_json(case["body"].encode()), case["body"].encode())
+    def test_the_signature_of_a_re_encoding_is_refused(self):
+        cases = {c["name"]: c for c in self.verify}
+        for name in (RE_SERIALISED, DUPLICATED_KEY):
+            case = cases[name]
+            body = case["body"].encode()
+            canonical = ref.canonical_json(body)
+            self.assertNotEqual(canonical, body, name)
+            # The signature is right for the re-encoding, so an SDK with a fallback would accept the case.
+            headers = {k.lower(): v for k, v in case["headers"].items()}
+            self.assertEqual(ref.webhook_signature(self.data["secret"], headers["x-timestamp"], canonical), headers["x-hmac-signature"], name)
+            self.assertEqual(case["expect"], {"valid": False, "code": "INVALID_SIGNATURE"}, name)
 
     def test_no_payload_has_a_method_key(self):
         bodies = [json.loads(c["body"]) for c in self.verify] + [c["payload"] for c in self.sign]

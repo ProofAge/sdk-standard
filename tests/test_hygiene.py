@@ -110,8 +110,8 @@ class HygieneTest(unittest.TestCase):
 
     def test_readme_states_the_version_and_the_draft_rule(self):
         text = (REPO / "README.md").read_text(encoding="utf-8")
-        self.assertIn("standard v2", text)
-        self.assertIn("until the tag `v2` exists", text)
+        self.assertIn("standard v3", text)
+        self.assertIn("until the tag `v3` exists", text)
 
     def test_standard_carries_the_rules_the_spec_was_corrected_to(self):
         text = (REPO / "STANDARD.md").read_text(encoding="utf-8")

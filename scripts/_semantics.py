@@ -73,13 +73,11 @@ def check_webhook_vectors(data: dict) -> list[str]:
             if failures:
                 errors.append("%s: expected valid but fails %s" % (where, sorted(failures)))
                 continue
-            if "via" not in expect or "event" not in expect or "code" in expect:
-                errors.append("%s: a valid case carries via and event, and no code" % where)
-            elif ref.webhook_via(case, data["secret"]) != expect["via"]:
-                errors.append("%s: via is not %s" % (where, expect["via"]))
+            if "event" not in expect or "code" in expect:
+                errors.append("%s: a valid case carries event, and no code" % where)
         else:
-            if "code" not in expect or "via" in expect or "event" in expect:
-                errors.append("%s: an invalid case carries a code, and no via or event" % where)
+            if "code" not in expect or "event" in expect:
+                errors.append("%s: an invalid case carries a code, and no event" % where)
             elif failures != {expect["code"]}:
                 errors.append("%s: expected exactly %s but fails %s" % (where, expect["code"], sorted(failures)))
     return errors

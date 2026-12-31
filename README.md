@@ -4,7 +4,7 @@ How the ProofAge server SDKs (Node, PHP, Python, Go, Ruby) behave, and the fixtu
 
 The SDKs are clients for [ProofAge](https://proofage.net) identity and age verification. Their docs and the API reference are at [docs.proofage.net](https://docs.proofage.net/integration/sdks).
 
-This is standard v2. It is a draft until the tag `v2` exists; `v1` is released.
+This is standard v3. It is a draft until the tag `v3` exists; `v2` is released.
 
 ## Layout
 

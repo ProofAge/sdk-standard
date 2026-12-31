@@ -41,7 +41,7 @@ The API sends an error in one of four shapes: `{"error": {"code", "message"}}`, 
 
 ## 5. Webhooks (MUST)
 
-- Verification runs over the raw body bytes, with a timestamp tolerance (300 seconds by default), a constant-time comparison, and the canonical-JSON fallback: when the signature does not match the raw bytes, the SDK re-encodes the parsed body compactly, without escaping slashes or non-ASCII characters, and tries again.
+- Verification runs over the raw body bytes only, with a timestamp tolerance (300 seconds by default) and a constant-time comparison. An SDK MUST NOT parse the body before the signature is known good, and MUST NOT accept a signature that matches only a re-encoding of the body: the signature then no longer covers the bytes received, and a body with, for example, a duplicated key would verify.
 - The timestamp is accepted when `abs(now - timestamp) <= tolerance`.
 - A typed event exposes `event`, `status`, `reason` (with its reason type) and the delivery ID from `X-ProofAge-Webhook-Delivery-Id`. **A payload without `event` MUST be read as `status.updated`**, as the public webhook schema says (a retry of an older delivery has no `event`). An SDK that returns null, an empty string or nil for it today changes visibly with this version. The SDK's docs say to dispatch on `event` first: `data.updated` is a document correction, not a decision.
 - A test helper builds a signed webhook request (body, `X-HMAC-Signature`, `X-Timestamp`, `X-Auth-Client` and the delivery ID) from a payload, a secret and a time, so integrators can test their handler without ProofAge. It signs the exact bytes it returns as the body.
@@ -80,7 +80,7 @@ MUST:
 
 - `AGENTS.md` ships with the package and is the response contract integrators read.
 - A `check-release` script refuses a version that is already taken in the package registry.
-- `README.md` and `AGENTS.md` declare the standard version, and `CLAUDE.md` too where the repository has one: "Implements ProofAge SDK standard v2", with a link to this repository at that tag.
+- `README.md` and `AGENTS.md` declare the standard version, and `CLAUDE.md` too where the repository has one: "Implements ProofAge SDK standard v3", with a link to this repository at that tag.
 
 SHOULD:
 
@@ -110,7 +110,7 @@ Rules for every file:
 - The fixture secret is `vector-secret-2026`, the API key `vector-api-key-2026`, the clock `1795049078` (2026-11-19T00:44:38Z) and the verification id `0192a3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b`.
 - `error_kind` is one of a closed list: `bad_request` (400), `authentication` (401), `payment_required` (402), `permission` (403), `not_found` (404), `conflict` (409), `validation` (422), `rate_limit` (429), `server` (5xx), `network` (no HTTP response), `webhook_verification`, and `base` (any other non-2xx status: the SDK's base error and no narrower kind).
 
-Kinds in v2, eleven in all. The list is closed for a version of the standard.
+Kinds in v3, eleven in all. The list is closed for a version of the standard.
 
 | File | Kinds |
 | --- | --- |
@@ -130,7 +130,7 @@ Top level: `version`, `secret`, `json`, `multipart`, `timestamped`, `webhook`. E
 | `hmac.request` | `json` | `name`, `method`, `path`, optional `query`, `body`, `canonical`, `expected` | the SDK's canonical string for the input equals `canonical`, and its signature under `secret` equals `expected` |
 | `hmac.multipart` | `multipart` | `name`, `method`, `path`, `fields`, `files[]` (`field`, `filename`, `content_base64`, `sha256`), `canonical`, `expected` | the same, for a multipart request |
 | `hmac.timestamped` | `timestamped` | the fields of its `form` (`json` or `multipart`), plus `form` and `timestamp` (a string) | the same, with `X-Timestamp` equal to `timestamp`; `canonical` starts with `timestamp + "."` |
-| `hmac.webhook` | `webhook` | `name`, `timestamp` (an integer), `payload` (a string), `expected`, optional `expected_canonical` | HMAC-SHA256 of `"{timestamp}.{payload}"` equals `expected`; with `expected_canonical`, the SDK's canonical re-encoding of `payload` differs from `payload` and signs to `expected_canonical` |
+| `hmac.webhook` | `webhook` | `name`, `timestamp` (an integer), `payload` (a string), `expected`, optional `expected_canonical` | HMAC-SHA256 of `"{timestamp}.{payload}"` equals `expected`; `expected_canonical` is the signature of a compact re-encoding of `payload`, which differs from `payload`: verifying `payload` with it MUST fail |
 
 ### `webhook-vectors.json`
 
@@ -145,7 +145,6 @@ Top level: `version`, `secret`, `api_key`, `tolerance` (300), `cases`.
 | `headers` | object of strings | exactly as received; names may be in any letter case |
 | `body` | string | the raw body; the runner passes its UTF-8 bytes |
 | `expect.valid` | boolean | |
-| `expect.via` | `"raw"` or `"canonical"`, only when valid | which bytes the signature was made over; informative |
 | `expect.code` | string, only when not valid | the webhook verification reason code |
 | `expect.event` | object, only when valid | `verification_id`, `event`, `status`, `reason`, `delivery_id`: what the typed event exposes (`reason` and `delivery_id` may be null) |
 | `expect.unknown` | array of `"event"`, `"status"`, `"reason"`, optional | fields whose value no SDK version knows: reading them must not throw, and the plain string in `expect.event` is still available |
@@ -261,7 +260,7 @@ The runner makes the call against a fake transport. Either one request was sent,
   - every case passes (see the dispatch rules below);
   - `AGENTS.md` contains the text of each shared file, without its final newline, as one unbroken run of characters.
 - A weekly scheduled job compares the bundled spec and the vendored manifest with the live ones. The live reference for the standard is the highest tag of the form `v<N>`, compared as a number (`v10` is newer than `v9`), found with `git ls-remote --tags https://github.com/ProofAge/sdk-standard`, never `main`, which may hold drafts that are not released. The job fetches `https://raw.githubusercontent.com/ProofAge/sdk-standard/v<N>/manifest.json` and fails when it differs from the vendored one. While no `v<N>` tag exists there is nothing to compare: the job skips with a clear message (for example "no released standard tag yet") and does not fail.
-- `README.md`, `AGENTS.md` and, where it exists, `CLAUDE.md` say "Implements ProofAge SDK standard v2" with a link to this repository at that tag. Each declared version equals the `standard` of the vendored manifest.
+- `README.md`, `AGENTS.md` and, where it exists, `CLAUDE.md` say "Implements ProofAge SDK standard v3" with a link to this repository at that tag. Each declared version equals the `standard` of the vendored manifest.
 
 ### Dispatch (MUST)
 
@@ -273,3 +272,4 @@ The runner makes the call against a fake transport. Either one request was sent,
 The standard is versioned by git tag (`v1`, `v2`, …), independently of the API. Within a version no kind is added and no case changes meaning. A new kind, or a changed rule, is a new version.
 
 - **v2.** A reason can have the outcome `review`, and `reason` can be set on a `review`. A new webhook case, "review with a reason and expected details". No new kind.
+- **v3.** A webhook is verified over its raw bytes only: the canonical-JSON fallback of v1 and v2 is gone. The case of a re-serialised body is now refused, a new case refuses a body with a duplicated key, `expected_canonical` in `hmac-vectors.json` is a signature that must be refused, and `expect.via` is removed. No new kind.

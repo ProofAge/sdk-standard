@@ -31,7 +31,7 @@ class ManifestTest(unittest.TestCase):
         import hashlib
         manifest = check.compute_manifest(self.root)
         sha = lambda p: hashlib.sha256((self.root / p).read_bytes()).hexdigest()
-        self.assertEqual(manifest, {"standard": "2", "files": {
+        self.assertEqual(manifest, {"standard": "3", "files": {
             "fixtures/x.json": {"sha256": sha("fixtures/x.json"), "kinds": ["a.one", "b.two"]},
             "schemas/manifest.schema.json": {"sha256": sha("schemas/manifest.schema.json")},
             "shared/y.md": {"sha256": sha("shared/y.md")},

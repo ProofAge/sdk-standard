@@ -15,7 +15,7 @@ import _schema  # noqa: E402
 import _semantics  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-STANDARD_VERSION = "2"
+STANDARD_VERSION = "3"
 HMAC_ARRAYS = ("json", "multipart", "timestamped", "webhook")
 
 
