@@ -41,7 +41,7 @@ The API sends an error in one of four shapes: `{"error": {"code", "message"}}`, 
 
 ## 5. Webhooks (MUST)
 
-- Verification runs over the raw body bytes only, with a timestamp tolerance (300 seconds by default) and a constant-time comparison. An SDK MUST NOT parse the body before the signature is known good, and MUST NOT accept a signature that matches only a re-encoding of the body: the signature then no longer covers the bytes received, and a body with, for example, a duplicated key would verify.
+- Verification runs over the raw body bytes only, with a timestamp tolerance (300 seconds by default) and a constant-time comparison. An SDK MUST NOT parse the body before the signature has been verified, and MUST NOT accept a signature that matches only a re-encoding of the body: such a signature does not cover the bytes received, so a body with, for example, a duplicate key would verify.
 - The timestamp is accepted when `abs(now - timestamp) <= tolerance`.
 - A typed event exposes `event`, `status`, `reason` (with its reason type) and the delivery ID from `X-ProofAge-Webhook-Delivery-Id`. **A payload without `event` MUST be read as `status.updated`**, as the public webhook schema says (a retry of an older delivery has no `event`). An SDK that returns null, an empty string or nil for it today changes visibly with this version. The SDK's docs say to dispatch on `event` first: `data.updated` is a document correction, not a decision.
 - A test helper builds a signed webhook request (body, `X-HMAC-Signature`, `X-Timestamp`, `X-Auth-Client` and the delivery ID) from a payload, a secret and a time, so integrators can test their handler without ProofAge. It signs the exact bytes it returns as the body.
@@ -130,7 +130,7 @@ Top level: `version`, `secret`, `json`, `multipart`, `timestamped`, `webhook`. E
 | `hmac.request` | `json` | `name`, `method`, `path`, optional `query`, `body`, `canonical`, `expected` | the SDK's canonical string for the input equals `canonical`, and its signature under `secret` equals `expected` |
 | `hmac.multipart` | `multipart` | `name`, `method`, `path`, `fields`, `files[]` (`field`, `filename`, `content_base64`, `sha256`), `canonical`, `expected` | the same, for a multipart request |
 | `hmac.timestamped` | `timestamped` | the fields of its `form` (`json` or `multipart`), plus `form` and `timestamp` (a string) | the same, with `X-Timestamp` equal to `timestamp`; `canonical` starts with `timestamp + "."` |
-| `hmac.webhook` | `webhook` | `name`, `timestamp` (an integer), `payload` (a string), `expected`, optional `expected_canonical` | HMAC-SHA256 of `"{timestamp}.{payload}"` equals `expected`; `expected_canonical` is the signature of a compact re-encoding of `payload`, which differs from `payload`: verifying `payload` with it MUST fail |
+| `hmac.webhook` | `webhook` | `name`, `timestamp` (an integer), `payload` (a string), `expected`, optional `expected_canonical` | HMAC-SHA256 of `"{timestamp}.{payload}"` equals `expected`; where present, `expected_canonical` is the signature of the compact re-encoding of `payload` (which differs from `payload`); verifying `payload` with that signature MUST fail |
 
 ### `webhook-vectors.json`
 
@@ -272,4 +272,4 @@ The runner makes the call against a fake transport. Either one request was sent,
 The standard is versioned by git tag (`v1`, `v2`, …), independently of the API. Within a version no kind is added and no case changes meaning. A new kind, or a changed rule, is a new version.
 
 - **v2.** A reason can have the outcome `review`, and `reason` can be set on a `review`. A new webhook case, "review with a reason and expected details". No new kind.
-- **v3.** A webhook is verified over its raw bytes only: the canonical-JSON fallback of v1 and v2 is gone. The case of a re-serialised body is now refused, a new case refuses a body with a duplicated key, `expected_canonical` in `hmac-vectors.json` is a signature that must be refused, and `expect.via` is removed. No new kind.
+- **v3.** A webhook is verified over its raw bytes only: the canonical-JSON fallback of v1 and v2 is removed. The case with a re-serialised body now expects a refusal, a new case expects a body with a duplicate key to be refused, `expected_canonical` in `hmac-vectors.json` is now a signature that must be refused, and `expect.via` is removed. No new kind.
